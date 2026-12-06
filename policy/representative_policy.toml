@@ -88,8 +88,10 @@ name = "Stop-loss"
 clause = "PS2 brief, Task 4: '5% stop-loss from acquisition price'"
 kind = "post_acquisition"
 metric = "stop_loss_trigger_at_cap"
-operator = "price <= 95% of acquisition"
+operator = "price <= (100 - threshold)% of acquisition"
 operator_source = "assumed"
+threshold = "5"
+exposes = "policy_stop_loss_pct"   # made available to calculations as an input
 threshold_text = "5% below acquisition price"
 note = "Applies after acquisition. No acquisition price exists before allotment, so this is a monitoring rule."
 

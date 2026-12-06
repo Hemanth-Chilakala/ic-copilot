@@ -37,6 +37,21 @@ pe_basic_floor_printed = "72.36"        # p. 5, P/E table
 pe_basic_cap_printed = "76.17"
 pe_diluted_floor_printed = "74.89"
 pe_diluted_cap_printed = "78.83"
+revenue_q1fy27 = "360.08"               # p. 1, risk factor 1 table, Rs million
+revenue_fy2026 = "3626.48"
+revenue_growth_fy2026_printed = "-22.69"  # printed (22.69)
+revenue_fy2025 = "4690.80"
+revenue_growth_fy2025_printed = "9.55"
+revenue_fy2024 = "4281.89"
+revenue_fy2026_p3 = "3626.48"           # p. 3, revenue table (same figure, second printing)
+pbt_q1fy27 = "-237.48"                  # p. 3, risk factor 11 table
+pbt_fy2026 = "699.59"
+pbt_fy2025 = "992.65"
+pbt_fy2024 = "945.50"
+cfo_q1fy27 = "-146.83"
+cfo_fy2026 = "-632.16"
+cfo_fy2025 = "-1361.19"
+cfo_fy2024 = "783.33"
 
 [dates]
 anchor_bid_date = "2026-10-14"
@@ -70,4 +85,6 @@ eps_diluted_growth_fy2026 = "-30.08"  # (8.88 - 12.70) / 12.70
 eps_diluted_growth_fy2025 = "-6.82"   # (12.70 - 13.63) / 13.63
 min_application_cap = "14700.00"    # 21 x 700
 bank_holding_pct = "1.00"           # 572,820 / 57,282,100 = 0.99999825...%
-stop_loss_trigger_at_cap = "665.00"
+stop_loss_trigger_at_cap = "665.00" # 700 x (1 - 5/100), percentage from policy rule P7
+revenue_growth_fy2026 = "-22.69"    # (3,626.48 - 4,690.80) / 4,690.80 = -22.689...
+revenue_growth_fy2025 = "9.55"      # (4,690.80 - 4,281.89) / 4,281.89 = 9.549...

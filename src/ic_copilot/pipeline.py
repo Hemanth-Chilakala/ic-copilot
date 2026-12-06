@@ -2,31 +2,39 @@
 
 A case directory holds:
   state.json        - every version: fields, metrics, policy results, exceptions, approval status
-  audit_log.jsonl   - hash-chained audit events
+  audit_log.jsonl   - hash-chained audit events (the state records the expected head)
   v<N>/             - the four outputs generated from version N
 Source documents are never modified. A correction creates a new version that keeps the original
-value next to the revised one.
+value and citation next to the revised one. Approval binds to the stored version; it does not
+recalculate anything.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
-import tomllib
+import shutil
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import pymupdf
+
 from . import engine, outputs
 from .audit import AuditLog
-from .extract import apply_scenario, extract_fields, extract_lists, load_field_specs
-from .ingest import ingest, load_case, resolve
-from .models import Citation, Field, to_plain
-from .numbers import parse_number
+from .extract import (apply_scenario, extract_fields, extract_lists, load_field_specs, locate, to_value, union)
+from .ingest import ingest, load_case, resolve, sha256_of
+from .models import (Citation, Field, exception_from_plain, field_from_plain, metric_from_plain, policy_from_plain,
+                     to_plain)
+
+
+class ConfigChanged(Exception):
+    pass
 
 
 def now_iso() -> str:
-    fixed = os.environ.get("IC_COPILOT_NOW")  # fixed clock for reproducible test runs
+    fixed = os.environ.get("IC_COPILOT_NOW")  # fixed clock for reproducible runs
     return fixed or datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -36,18 +44,28 @@ class Case:
         self.policy_path = policy_path.resolve()
         self.case = load_case(self.case_path)
         base = self.case_path.parent
+        self.config_files = {"case": self.case_path, "fields": base / "fields.toml", "metrics": base / "metrics.toml",
+                             "policy": self.policy_path}
+        scen = base / "scenarios.toml"
+        if scen.exists():
+            self.config_files["scenarios"] = scen
         self.field_spec = load_field_specs(base / "fields.toml")
         self.metric_spec = engine.load_toml(base / "metrics.toml")
-        scen = base / "scenarios.toml"
         self.scenarios = engine.load_toml(scen) if scen.exists() else {}
         self.policy = engine.load_toml(self.policy_path)
         self.doc_paths = {d["doc_id"]: resolve(self.case, d["path"]) for d in self.case["documents"]}
+
+    def config_hashes(self) -> dict[str, str]:
+        hashes = {k: sha256_of(p) for k, p in self.config_files.items()}
+        hashes.update({f"doc:{k}": sha256_of(p) for k, p in self.doc_paths.items()})
+        return hashes
 
     def inputs_for(self, scenario: str | None) -> dict:
         inputs = copy.deepcopy(self.case.get("inputs", {}))
         if scenario:
             for k, v in self.scenarios[scenario].get("inputs", {}).items():
                 inputs[k]["value"] = v
+        inputs.update(engine.policy_inputs(self.policy))
         return inputs
 
 
@@ -59,55 +77,37 @@ def analyse(case: Case, fields: list[Field], inputs: dict, lists: dict) -> dict:
     return dict(metrics=metrics, policy=policy_results, conclusion=conclusion, exceptions=exceptions)
 
 
-def _field_from_plain(d: dict) -> Field:
-    def dec(v):
-        if v is None:
-            return None
-        try:
-            return Decimal(v)
-        except Exception:
-            return v
-
-    cit = d.get("citation")
-    citation = None
-    if cit:
-        cit = dict(cit)
-        cit["bbox"] = tuple(cit["bbox"]) if cit.get("bbox") else None
-        cit["column_x_range"] = tuple(cit["column_x_range"]) if cit.get("column_x_range") else None
-        citation = Citation(**cit)
-    kw = dict(d)
-    kw["citation"] = citation
-    kw["value"] = dec(d["value"]) if d.get("value") is not None and _looks_numeric(d["value"]) else d.get("value")
-    kw["original_value"] = dec(d["original_value"]) if d.get("original_value") is not None and _looks_numeric(
-        d["original_value"]) else d.get("original_value")
-    return Field(**kw)
-
-
-def _looks_numeric(v) -> bool:
-    try:
-        Decimal(str(v))
-        return True
-    except Exception:
-        return False
+def _result_from_entry(entry: dict) -> dict:
+    return dict(metrics=[metric_from_plain(m) for m in entry["metrics"]],
+                policy=[policy_from_plain(p) for p in entry["policy"]],
+                conclusion=entry["conclusion"],
+                exceptions=[exception_from_plain(e) for e in entry["exceptions"]])
 
 
 def _lists_from_plain(lists: dict) -> dict:
-    out = {}
-    for k, v in lists.items():
-        items = []
-        for it in v["items"]:
-            c = dict(it["citation"])
-            c["bbox"] = tuple(c["bbox"]) if c.get("bbox") else None
-            c["column_x_range"] = tuple(c["column_x_range"]) if c.get("column_x_range") else None
-            items.append({**it, "citation": Citation(**c)})
-        out[k] = {"name": v["name"], "items": items}
-    return out
+    return {k: {**v, "items": [{**it, "citation": Citation.from_plain(it["citation"])} for it in v["items"]]}
+            for k, v in lists.items()}
+
+
+def entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "approval"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------- state
+def _rel(path: Path, base: Path) -> str:
+    try:
+        return os.path.relpath(path, base).replace("\\", "/")
+    except ValueError:  # different drive on Windows
+        return str(path)
 
 
 def _save_state(out_dir: Path, state: dict) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "state.json", "w", encoding="utf-8") as fh:
+    tmp = out_dir / "state.json.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, indent=1, ensure_ascii=False)
+    os.replace(tmp, out_dir / "state.json")
 
 
 def load_state(out_dir: Path) -> dict:
@@ -115,39 +115,69 @@ def load_state(out_dir: Path) -> dict:
         return json.load(fh)
 
 
+def _case_from_state(out_dir: Path, state: dict) -> Case:
+    case = Case((out_dir / state["case_path"]).resolve(), (out_dir / state["policy_path"]).resolve())
+    current = case.config_hashes()
+    changed = sorted(k for k in set(current) | set(state["config_hashes"])
+                     if current.get(k) != state["config_hashes"].get(k))
+    if changed:
+        raise ConfigChanged("configuration or source changed since this case was run (" + ", ".join(changed)
+                            + "); start a new run instead of editing this one")
+    return case
+
+
+def _log(out_dir: Path, state: dict, **event) -> None:
+    log = AuditLog(out_dir / "audit_log.jsonl")
+    log.append(**event)
+    state["audit_head"] = log.head()
+
+
 def _record_version(case: Case, state: dict, out_dir: Path, fields: list[Field], inputs: dict, lists: dict,
                     created_by: str, change_note: str) -> dict:
+    """Generate outputs first (staged), then commit state and audit together."""
     result = analyse(case, fields, inputs, lists)
     version = len(state["versions"]) + 1
     entry = {
-        "version": version,
-        "created_at": now_iso(),
-        "created_by": created_by,
-        "change_note": change_note,
-        "approval": {"status": "awaiting approval", "by": None, "at": None},
-        "fields": to_plain(fields),
-        "inputs": inputs,
-        "lists": to_plain(lists),
-        "metrics": to_plain(result["metrics"]),
-        "policy": to_plain(result["policy"]),
-        "conclusion": result["conclusion"],
-        "exceptions": to_plain(result["exceptions"]),
+        "version": version, "created_at": now_iso(), "created_by": created_by, "change_note": change_note,
+        "approval": {"status": "awaiting approval", "by": None, "at": None, "content_sha256": None},
+        "fields": to_plain(fields), "inputs": inputs, "lists": to_plain(lists),
+        "metrics": to_plain(result["metrics"]), "policy": to_plain(result["policy"]),
+        "conclusion": result["conclusion"], "exceptions": to_plain(result["exceptions"]),
     }
+    vdir = out_dir / f"v{version}"
+    staging = out_dir / f".v{version}.staging"
+    if staging.exists():
+        shutil.rmtree(staging)
+    prior = [copy.deepcopy(v) for v in state["versions"]]
     for prev in state["versions"]:
         if prev["approval"]["status"].startswith("approved"):
             prev["approval"]["status"] = "superseded"
     state["versions"].append(entry)
+    try:
+        outputs.write_all(case, state, entry, staging, result, fields, lists, pending_event=True)
+    except Exception:
+        state["versions"] = prior
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    _log(out_dir, state, ts=now_iso(), actor="system", action="generate outputs", version=version,
+         content_sha256=entry_hash(entry),
+         detail=f"{len(entry['exceptions'])} exceptions; {entry['conclusion']}"
+                + ("; any prior approval reset" if version > 1 else ""))
     _save_state(out_dir, state)
-    AuditLog(out_dir / "audit_log.jsonl").append(
-        ts=now_iso(), actor="system", action="generate outputs", version=version,
-        detail=f"{len(entry['exceptions'])} exceptions; {entry['conclusion']}"
-               + ("; any prior approval reset" if version > 1 else ""))
-    outputs.write_all(case, state, entry, out_dir / f"v{version}", result, fields, lists)
+    outputs.write_audit_trail_file(state, out_dir, staging / "audit_trail.md")
+    os.replace(staging, vdir)
     return entry
 
 
+# ---------------------------------------------------------------- commands
 def run(case_path: Path, policy_path: Path, out_dir: Path, scenario: str | None = None,
-        actor: str = "system") -> dict:
+        actor: str = "system", force: bool = False) -> dict:
+    out_dir = Path(out_dir)
+    if out_dir.exists() and any(out_dir.iterdir()):
+        if not force:
+            raise FileExistsError(f"{out_dir} already holds a case; use a new folder or --force to replace it")
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     case = Case(case_path, policy_path)
     stamp = now_iso()
     docs = ingest(case.case, now=stamp)
@@ -156,91 +186,120 @@ def run(case_path: Path, policy_path: Path, out_dir: Path, scenario: str | None 
         fields = apply_scenario(fields, case.scenarios[scenario], case.doc_paths)
     lists = extract_lists(case.field_spec, case.doc_paths)
     inputs = case.inputs_for(scenario)
-
-    if (out_dir / "audit_log.jsonl").exists():
-        (out_dir / "audit_log.jsonl").unlink()  # a fresh run starts a fresh case history
     state = {
-        "case_id": case.case["case_id"],
-        "issuer": case.case["issuer"],
-        "issue_type": case.case.get("issue_type", "Mainboard"),
-        "appraisal_cutoff": case.case.get("appraisal_cutoff", ""),
+        "case_id": case.case["case_id"], "issuer": case.case["issuer"],
+        "issue_type": case.case.get("issue_type", "Mainboard"), "appraisal_cutoff": case.case.get("appraisal_cutoff", ""),
         "scenario": scenario,
         "scenario_description": case.scenarios.get(scenario, {}).get("description", "") if scenario else "",
-        "policy_version": case.policy.get("version"),
-        "policy_representative": bool(case.policy.get("representative")),
-        "case_path": str(case.case_path),
-        "policy_path": str(case.policy_path),
-        "documents": to_plain(docs),
-        "versions": [],
+        "policy_version": case.policy.get("version"), "policy_representative": bool(case.policy.get("representative")),
+        "case_path": _rel(case.case_path, out_dir.resolve()), "policy_path": _rel(case.policy_path, out_dir.resolve()),
+        "config_hashes": case.config_hashes(), "documents": to_plain(docs), "versions": [], "audit_head": None,
     }
-    log = AuditLog(out_dir / "audit_log.jsonl")
     for d in docs:
-        log.append(ts=stamp, actor=actor, action="ingest", version=1, doc_id=d.doc_id, file=d.file_name,
-                   sha256=d.sha256, confidentiality=d.confidentiality)
-    log.append(ts=stamp, actor=actor, action="extract", version=1,
-               detail=f"{sum(f.value is not None for f in fields)} fields extracted, "
-                      f"{sum(f.status == 'missing' for f in fields)} missing")
+        _log(out_dir, state, ts=stamp, actor=actor, action="ingest", version=1, doc_id=d.doc_id, file=d.file_name,
+             sha256=d.sha256, confidentiality=d.confidentiality)
+    _log(out_dir, state, ts=stamp, actor=actor, action="extract", version=1,
+         detail=f"{sum(f.value is not None for f in fields)} fields extracted, "
+                f"{sum(f.status == 'missing' for f in fields)} missing, "
+                f"{sum(f.status == 'not-located' for f in fields)} not located")
     if scenario:
-        log.append(ts=stamp, actor=actor, action="apply test scenario", version=1, scenario=scenario)
+        _log(out_dir, state, ts=stamp, actor=actor, action="apply test scenario", version=1, detail=scenario)
     _record_version(case, state, out_dir, fields, inputs, lists, actor,
                     "initial extraction" + (f" (scenario: {scenario})" if scenario else ""))
     return state
 
 
-def correct(out_dir: Path, field_id: str, new_value: str, reason: str, reviewer: str) -> dict:
+def _find_on_page(pdf_path: Path, page_no: int, text: str):
+    with pymupdf.open(pdf_path) as pdf:
+        page = pdf[page_no - 1]
+        words = [w for w in page.get_text("words") if w[4].strip("*#^@`()") == text.strip("()")]
+        return [(w[0], w[1], w[2], w[3], w[4]) for w in words]
+
+
+def correct(out_dir: Path, field_id: str, new_value: str, reason: str, reviewer: str,
+            evidence_doc: str | None = None, evidence_page: int | None = None) -> dict:
+    """Record a reviewer correction as a new version.
+
+    The revised value is accepted as 'corrected' only if it is found in the source: in the field's own
+    table cell, or as printed on an evidence page the reviewer names. Otherwise it is recorded as an
+    uncited override, and every calculation and policy check that uses it is held for review.
+    """
+    if not reason or not reason.strip():
+        raise ValueError("a correction needs a reason")
+    out_dir = Path(out_dir)
     state = load_state(out_dir)
-    case = Case(Path(state["case_path"]), Path(state["policy_path"]))
+    case = _case_from_state(out_dir, state)
     latest = state["versions"][-1]
-    fields = [_field_from_plain(f) for f in latest["fields"]]
+    fields = [field_from_plain(f) for f in latest["fields"]]
     target = next((f for f in fields if f.field_id == field_id), None)
     if target is None:
         raise KeyError(f"unknown field {field_id}")
-    value, _ = parse_number(new_value)
-    before = target.value
-    if target.original_value is None:
-        target.original_value = before
-    target.value = value
-    target.status = "corrected"
-    target.confidence = 1.0
-    target.note = f"corrected by {reviewer}: {reason}"
-    # A reviewer correction points the citation back at the cell the value belongs in.
-    if target.citation and target.citation.column_x_range:
-        spec = next(s for s in case.field_spec["field"] if s["id"] == field_id)
-        loc = spec["locator"]
-        import pymupdf
+    value, _ = to_value(new_value, target.kind)
+    before, before_cite = target.value, target.citation
+    if target.original_value is None and target.original_citation is None:
+        target.original_value, target.original_citation = before, before_cite
 
-        from .extract import _union, locate_table_cell
-
+    spec = next(s for s in case.field_spec["field"] if s["id"] == field_id)
+    evidence = None
+    loc = spec.get("locator")
+    if loc:
         with pymupdf.open(case.doc_paths[loc["doc_id"]]) as pdf:
-            text, words = locate_table_cell(pdf[loc["page"] - 1], loc)
-        if parse_number(text)[0] == value:
-            target.citation.bbox = _union(words)
-            target.citation.raw_text = text
+            try:
+                text, words = locate(pdf[loc["page"] - 1], loc)
+                if to_value(text, target.kind)[0] == value:
+                    evidence = Citation(doc_id=loc["doc_id"], page=loc["page"], bbox=union(words),
+                                        table=loc.get("table", ""), row=loc.get("row_label", ""),
+                                        column=loc.get("column", ""), raw_text=text,
+                                        column_x_range=tuple(loc["column_x"]) if "column_x" in loc else None)
+            except Exception:
+                evidence = None
+    if evidence is None and evidence_doc and evidence_page:
+        hits = _find_on_page(case.doc_paths[evidence_doc], evidence_page, new_value)
+        if hits:
+            evidence = Citation(doc_id=evidence_doc, page=evidence_page, bbox=union(hits[:1]), raw_text=hits[0][4])
+
+    target.value = value
     target.test_data = False
-    lists = _lists_from_plain(latest["lists"])
-    log = AuditLog(out_dir / "audit_log.jsonl")
+    if evidence is not None:
+        target.citation, target.status, target.confidence = evidence, "corrected", 1.0
+        target.note = f"corrected by {reviewer}: {reason}"
+    else:
+        target.status, target.confidence = "override-uncited", 0.5
+        target.note = f"override by {reviewer}, not found in the cited source: {reason}"
+
     version = len(state["versions"]) + 1
-    log.append(ts=now_iso(), actor=reviewer, action="correct value", version=version, field=field_id,
-               before=str(before), after=str(value), reason=reason,
-               source=target.citation.short() if target.citation else "")
-    _record_version(case, state, out_dir, fields, latest["inputs"], lists, reviewer,
-                    f"{field_id}: {before} -> {value} ({reason})")
+    _log(out_dir, state, ts=now_iso(), actor=reviewer, action="correct value", version=version, field=field_id,
+         before=str(before), after=str(value), reason=reason, status=target.status,
+         source_doc=target.citation.doc_id if target.citation else None,
+         source_page=target.citation.page if target.citation else None,
+         original_source=before_cite.short() if before_cite else None)
+    _record_version(case, state, out_dir, fields, latest["inputs"], _lists_from_plain(latest["lists"]), reviewer,
+                    f"{field_id}: {before} -> {value} ({target.status}; {reason})")
     return state
 
 
 def approve(out_dir: Path, reviewer: str, version: int | None = None) -> dict:
+    """Approve the stored latest version as a draft for the IC. Nothing is recalculated."""
+    out_dir = Path(out_dir)
     state = load_state(out_dir)
+    case = _case_from_state(out_dir, state)
     entry = state["versions"][(version or len(state["versions"])) - 1]
     if entry is not state["versions"][-1]:
         raise ValueError("only the latest version can be approved")
-    entry["approval"] = {"status": "approved (draft for IC)", "by": reviewer, "at": now_iso()}
+    digest = entry_hash(entry)
+    entry["approval"] = {"status": "approved (draft for IC)", "by": reviewer, "at": now_iso(), "content_sha256": digest}
+    _log(out_dir, state, ts=now_iso(), actor=reviewer, action="approve draft", version=entry["version"],
+         content_sha256=digest,
+         detail="Draft outputs approved for the Investment Committee. No investment decision is recorded.")
     _save_state(out_dir, state)
-    AuditLog(out_dir / "audit_log.jsonl").append(
-        ts=now_iso(), actor=reviewer, action="approve draft", version=entry["version"],
-        detail="Draft outputs approved for the Investment Committee. No investment decision is recorded.")
-    case = Case(Path(state["case_path"]), Path(state["policy_path"]))
-    fields = [_field_from_plain(f) for f in entry["fields"]]
+    fields = [field_from_plain(f) for f in entry["fields"]]
     lists = _lists_from_plain(entry["lists"])
-    result = analyse(case, fields, entry["inputs"], lists)
-    outputs.write_all(case, state, entry, out_dir / f"v{entry['version']}", result, fields, lists)
+    vdir = out_dir / f"v{entry['version']}"
+    outputs.write_all(case, state, entry, vdir, _result_from_entry(entry), fields, lists)
     return state
+
+
+def verify(out_dir: Path) -> tuple[bool, str]:
+    out_dir = Path(out_dir)
+    head = load_state(out_dir).get("audit_head") if (out_dir / "state.json").exists() else None
+    return AuditLog(out_dir / "audit_log.jsonl").verify(head)

@@ -141,6 +141,22 @@ unit = "%"
 period = "FY2025"
 
 [[metric]]
+id = "revenue_growth_fy2026"
+name = "Revenue change, FY2025 to FY2026"
+expr = "({revenue_fy2026} - {revenue_fy2025}) / {revenue_fy2025} * 100"
+unit = "%"
+period = "FY2026"
+printed_field = "revenue_growth_fy2026_printed"
+
+[[metric]]
+id = "revenue_growth_fy2025"
+name = "Revenue change, FY2024 to FY2025"
+expr = "({revenue_fy2025} - {revenue_fy2024}) / {revenue_fy2024} * 100"
+unit = "%"
+period = "FY2025"
+printed_field = "revenue_growth_fy2025_printed"
+
+[[metric]]
 id = "min_application_cap"
 name = "Minimum application at cap"
 expr = "{min_bid_lot} * {price_cap}"
@@ -151,6 +167,7 @@ id = "bank_holding_pct"
 name = "Bank holding after allotment, % of post-offer equity"
 expr = "({existing_holding_shares} + {proposed_allotment_shares}) / {post_offer_shares} * 100"
 unit = "%"
+guards = ["post_offer_shares > 0", "existing_holding_shares >= 0", "proposed_allotment_shares >= 0"]
 
 [[metric]]
 id = "proposed_investment_cr"
@@ -166,9 +183,10 @@ unit = "Rs crore"
 
 [[metric]]
 id = "stop_loss_trigger_at_cap"
-name = "Stop-loss trigger if acquired at the cap (5% below)"
-expr = "{price_cap} * (1 - 0.05)"
+name = "Stop-loss trigger if acquired at the cap"
+expr = "{price_cap} * (1 - {policy_stop_loss_pct} / 100)"
 unit = "Rs per share"
+note = "The percentage comes from policy rule P7, so changing the rule changes the trigger."
 
 # The same fact printed in two places must agree.
 [[consistency]]
@@ -185,3 +203,8 @@ b = "pe_diluted_floor_printed"
 name = "Post-offer shares: floor column vs cap column"
 a = "post_offer_shares_floor_col"
 b = "post_offer_shares"
+
+[[consistency]]
+name = "FY2026 revenue: p. 1 table vs p. 3 table"
+a = "revenue_fy2026"
+b = "revenue_fy2026_p3"

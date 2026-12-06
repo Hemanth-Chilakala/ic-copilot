@@ -18,8 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("IC_COPILOT_NOW", "2026-12-06T10:00:00+05:30")
 
 from ic_copilot import pipeline  # noqa: E402
-from ic_copilot.audit import AuditLog  # noqa: E402
-from ic_copilot.cli import _summary  # noqa: E402
+from ic_copilot.cli import summary as _summary  # noqa: E402
 
 CASE = ROOT / "cases" / "tonbo" / "case.toml"
 POLICY = ROOT / "policy" / "representative_policy.toml"
@@ -31,21 +30,21 @@ def main() -> int:
     out = ap.parse_args().out
 
     print("== 1. baseline ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo")))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo", force=True)))
 
     print("\n== 2. swapped EPS (test data) ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_swapped", scenario="swapped_eps")))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_swapped", scenario="swapped_eps", force=True)))
     os.environ["IC_COPILOT_NOW"] = "2026-12-06T10:05:00+05:30"
     print(_summary(pipeline.correct(out / "tonbo_swapped", "eps_diluted_fy2024", "13.63",
                                     "62.61 sits in the Basic EPS column", "DCM reviewer (demo)")))
     os.environ["IC_COPILOT_NOW"] = "2026-12-06T10:07:00+05:30"
     print(_summary(pipeline.approve(out / "tonbo_swapped", "DCM reviewer (demo)")))
-    ok, msg = AuditLog(out / "tonbo_swapped" / "audit_log.jsonl").verify()
+    ok, msg = pipeline.verify(out / "tonbo_swapped")
     print(f"  audit chain: {'OK' if ok else 'BROKEN'} ({msg})")
 
     os.environ["IC_COPILOT_NOW"] = "2026-12-06T10:00:00+05:30"
     print("\n== 3. holding at the 1% limit (test data) ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_limit", scenario="holding_at_limit")))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_limit", scenario="holding_at_limit", force=True)))
     print(f"\nOutputs written under {out}")
     return 0 if ok else 1
 

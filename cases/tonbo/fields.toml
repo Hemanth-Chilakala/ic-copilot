@@ -304,6 +304,131 @@ category = "valuation"
 unit = "times"
 locator = { type = "table_cell", doc_id = "D2", page = 5, table = "P/E in relation to the price band", table_clip = [52, 1209.5, 490.5, 1245], label_x = [54.6, 246.6], row_label = "Based on diluted EPS for Fiscal 2026", column = "P/E at the Cap Price", column_x = [369.1, 488.3] }
 
+# ---------------------------------------------------------------- revenue (p. 1, risk factor 1 table; Rs million)
+[[field]]
+id = "revenue_q1fy27"
+name = "Revenue from operations, three months ended 30 Jun 2026"
+category = "financial"
+unit = "Rs million"
+period = "Q1 FY2027"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Three months to 30 Jun 2026: amount", column_x = [207.3, 298.8] }
+
+[[field]]
+id = "revenue_fy2026"
+name = "Revenue from operations, FY2026"
+category = "financial"
+unit = "Rs million"
+period = "FY2026"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Fiscal 2026: amount", column_x = [389.5, 480.2] }
+
+[[field]]
+id = "revenue_growth_fy2026_printed"
+name = "Revenue change vs previous year, FY2026 (printed)"
+category = "financial"
+unit = "%"
+period = "FY2026"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Fiscal 2026: change vs previous year (%)", column_x = [480.2, 570.9] }
+
+[[field]]
+id = "revenue_fy2025"
+name = "Revenue from operations, FY2025"
+category = "financial"
+unit = "Rs million"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Fiscal 2025: amount", column_x = [570.9, 661.7] }
+
+[[field]]
+id = "revenue_growth_fy2025_printed"
+name = "Revenue change vs previous year, FY2025 (printed)"
+category = "financial"
+unit = "%"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Fiscal 2025: change vs previous year (%)", column_x = [661.7, 752.4] }
+
+[[field]]
+id = "revenue_fy2024"
+name = "Revenue from operations, FY2024"
+category = "financial"
+unit = "Rs million"
+period = "FY2024"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Risk factor 1: revenue from operations", table_clip = [50, 1430, 940, 1450], label_x = [50, 207.3], row_label = "Revenue from operations", column = "Fiscal 2024: amount", column_x = [752.4, 843.1] }
+
+[[field]]
+id = "revenue_fy2026_p3"
+name = "Revenue from operations, FY2026 (p. 3 table)"
+category = "financial"
+unit = "Rs million"
+period = "FY2026"
+locator = { type = "line_pattern", doc_id = "D2", page = 3, clip = [50, 748, 940, 760], pattern = '^Revenue from operations [\d.,()]+ [\d.]+ ([\d,]+\.\d{2})' }
+
+# ---------------------------------------------------------------- profit and cash flow (p. 3, risk factor 11 table)
+# The table does not print its unit; values are recorded as printed.
+[[field]]
+id = "pbt_q1fy27"
+name = "Net profit before tax, three months ended 30 Jun 2026"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "Q1 FY2027"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net Profit before tax", column = "Three months to 30 Jun 2026", column_x = [416.6, 579.1] }
+
+[[field]]
+id = "pbt_fy2026"
+name = "Net profit before tax, FY2026"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2026"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net Profit before tax", column = "Fiscal 2026", column_x = [579.1, 695.1] }
+
+[[field]]
+id = "pbt_fy2025"
+name = "Net profit before tax, FY2025"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net Profit before tax", column = "Fiscal 2025", column_x = [695.1, 813.6] }
+
+[[field]]
+id = "pbt_fy2024"
+name = "Net profit before tax, FY2024"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2024"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net Profit before tax", column = "Fiscal 2024", column_x = [813.6, 940] }
+
+[[field]]
+id = "cfo_q1fy27"
+name = "Net cash flow from operating activities, three months ended 30 Jun 2026"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "Q1 FY2027"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net cash flow from operating activities", column = "Three months to 30 Jun 2026", column_x = [416.6, 579.1] }
+
+[[field]]
+id = "cfo_fy2026"
+name = "Net cash flow from operating activities, FY2026"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2026"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net cash flow from operating activities", column = "Fiscal 2026", column_x = [579.1, 695.1] }
+
+[[field]]
+id = "cfo_fy2025"
+name = "Net cash flow from operating activities, FY2025"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net cash flow from operating activities", column = "Fiscal 2025", column_x = [695.1, 813.6] }
+
+[[field]]
+id = "cfo_fy2024"
+name = "Net cash flow from operating activities, FY2024"
+category = "financial"
+unit = "as printed (unit not stated)"
+period = "FY2024"
+locator = { type = "table_cell", doc_id = "D2", page = 3, table = "Risk factor 11: cash flow summary", table_clip = [50, 1130, 940, 1180], label_x = [50, 416.6], row_label = "Net cash flow from operating activities", column = "Fiscal 2024", column_x = [813.6, 940] }
+
 # ---------------------------------------------------------------- mandatory fields not in the ingested documents
 [[field]]
 id = "anchor_investor_count"
@@ -348,12 +473,6 @@ critical = true
 expected_source = "RHP, Restated Consolidated Financial Statements"
 
 [[field]]
-id = "revenue_from_operations"
-name = "Revenue from operations, FY2024 to FY2026"
-category = "financial"
-expected_source = "RHP, Restated Consolidated Financial Statements"
-
-[[field]]
 id = "net_debt"
 name = "Borrowings and net debt"
 category = "financial"
@@ -364,5 +483,6 @@ expected_source = "RHP, Restated Consolidated Financial Statements"
 id = "risk_factors"
 name = "Risk factor headings"
 doc_id = "D2"
-pages = [1, 2, 3]
+pages = [1, 2, 3, 4, 5]
 pattern = '^(\d{1,2})\. ([^:]{3,90}):'
+expected_count = 17   # the advertisement numbers its risk factors 1 to 17

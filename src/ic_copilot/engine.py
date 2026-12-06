@@ -1,22 +1,16 @@
 """Deterministic calculations, cross-checks, policy checks and the exception register."""
 from __future__ import annotations
 
+import re
 import tomllib
 from decimal import Decimal
 from pathlib import Path
 
 from .models import ExceptionItem, Field, Metric, PolicyResult
-from .numbers import (
-    CalcError,
-    DivisionByZero,
-    evaluate,
-    fmt,
-    fmt_unrounded,
-    placeholders,
-    round_half_up,
-)
+from .numbers import CalcError, DivisionByZero, evaluate, fmt, fmt_unrounded, placeholders, round_half_up
 
 LOW_CONFIDENCE = 0.90
+TRUSTED_STATUSES = ("extracted", "corrected")
 
 
 def load_toml(path: Path) -> dict:
@@ -31,53 +25,95 @@ def _numeric(fields: list[Field], inputs: dict[str, dict]) -> dict[str, Decimal]
     return values
 
 
+def _doubtful(f: Field) -> str | None:
+    if f.status not in TRUSTED_STATUSES:
+        return f"{f.field_id} is {f.status}"
+    if f.confidence < LOW_CONFIDENCE:
+        return f"{f.field_id} has confidence {f.confidence:.2f}"
+    return None
+
+
+_GUARD = re.compile(r"^\s*([a-z0-9_]+)\s*(>=|<=|>|<|==)\s*(-?\d+(?:\.\d+)?)\s*$")
+
+
+def _guard_failures(guards: list[str], values: dict[str, Decimal]) -> list[str]:
+    failed = []
+    for g in guards:
+        m = _GUARD.match(g)
+        if not m:
+            raise ValueError(f"bad guard {g!r}")
+        name, op, num = m.group(1), m.group(2), Decimal(m.group(3))
+        v = values.get(name)
+        ok = v is not None and {">": v > num, ">=": v >= num, "<": v < num, "<=": v <= num, "==": v == num}[op]
+        if not ok:
+            failed.append(f"guard failed: {g} (value {v})")
+    return failed
+
+
 # ---------------------------------------------------------------- calculations
 def compute_metrics(spec: dict, fields: list[Field], inputs: dict[str, dict]) -> list[Metric]:
     values = _numeric(fields, inputs)
     by_id = {f.field_id: f for f in fields}
+    metric_by_id: dict[str, Metric] = {}
     metrics: list[Metric] = []
     for m in spec["metric"]:
         expr = m["expr"]
         names = placeholders(expr)
         formula = expr.replace("{", "").replace("}", "")
-        missing = [n for n in names if n not in values]
+        uses_test = any((by_id[n].test_data if n in by_id else False) or inputs.get(n, {}).get("synthetic", False)
+                        or (metric_by_id[n].uses_test_data if n in metric_by_id else False) for n in names)
         base = dict(metric_id=m["id"], name=m["name"], expr=expr, formula=formula, inputs=names,
-                    unit=m.get("unit", ""), period=m.get("period", ""), note=m.get("note", ""))
+                    unit=m.get("unit", ""), period=m.get("period", ""), note=m.get("note", ""),
+                    uses_test_data=uses_test)
+        missing = [n for n in names if n not in values]
         if missing:
             metrics.append(Metric(result=None, display="n/a", status="missing-input",
                                   flags=[f"missing: {', '.join(missing)}"], **base))
+            metric_by_id[m["id"]] = metrics[-1]
             continue
-        periods = {by_id[n].period for n in names if n in by_id and by_id[n].period}
+        guard_flags = _guard_failures(m.get("guards", []), values)
+        if guard_flags:
+            metrics.append(Metric(result=None, display="n/a", status="error", flags=guard_flags, **base))
+            metric_by_id[m["id"]] = metrics[-1]
+            continue
         flags: list[str] = []
+        periods = {by_id[n].period for n in names if n in by_id and by_id[n].period}
         if m.get("same_period") and len(periods) > 1:
             flags.append("non-comparable periods: " + ", ".join(sorted(periods)))
         try:
             result, eval_flags = evaluate(expr, values)
         except DivisionByZero:
             metrics.append(Metric(result=None, display="n/a", status="error", flags=["division by zero"], **base))
+            metric_by_id[m["id"]] = metrics[-1]
             continue
         except CalcError as exc:
             metrics.append(Metric(result=None, display="n/a", status="error", flags=[str(exc)], **base))
+            metric_by_id[m["id"]] = metrics[-1]
             continue
         flags += eval_flags
-        places = m.get("places", 2)
-        metric = Metric(result=result, display=fmt(result, places), status="ok", flags=flags, **base)
+        doubtful = [d for n in names if n in by_id and (d := _doubtful(by_id[n]))]
+        doubtful += [f"{n} is {metric_by_id[n].status}" for n in names
+                     if n in metric_by_id and metric_by_id[n].status not in ("ok", "mismatch")]
+        flags += [f"depends on unverified input: {d}" for d in doubtful]
+        metric = Metric(result=result, display=fmt(result, m.get("places", 2)), status="ok", flags=flags, **base)
         if "negative-denominator" in flags or any(f.startswith("non-comparable") for f in flags):
             metric.status = "not-meaningful"
+        elif doubtful:
+            metric.status = "provisional"
         printed = m.get("printed_field")
         if printed:
             metric.printed_field = printed
             pf = by_id.get(printed)
             if pf is None or not isinstance(pf.value, Decimal):
-                metric.matches_printed = None
                 metric.flags.append(f"printed value {printed} not available")
             else:
                 metric.printed_value = pf.value
                 q = Decimal(1).scaleb(-m.get("compare_places", 2))
                 metric.matches_printed = round_half_up(result, q) == pf.value
-                if not metric.matches_printed:
+                if not metric.matches_printed and metric.status == "ok":
                     metric.status = "mismatch"
         metrics.append(metric)
+        metric_by_id[m["id"]] = metric
         values[m["id"]] = result  # later metrics may use earlier results
     return metrics
 
@@ -86,7 +122,7 @@ def consistency_checks(spec: dict, fields: list[Field]) -> list[ExceptionItem]:
     """Compare the same fact printed in two places. Never pick one silently."""
     by_id = {f.field_id: f for f in fields}
     out: list[ExceptionItem] = []
-    for n, c in enumerate(spec.get("consistency", []), start=1):
+    for c in spec.get("consistency", []):
         a, b = by_id.get(c["a"]), by_id.get(c["b"])
         if not a or not b or a.value is None or b.value is None:
             continue
@@ -94,12 +130,22 @@ def consistency_checks(spec: dict, fields: list[Field]) -> list[ExceptionItem]:
             out.append(ExceptionItem(
                 exc_id="", kind="conflicting value", severity="critical", subject=c["name"],
                 detail=f"{a.field_id} = {a.value} ({a.citation.short()}) but {b.field_id} = {b.value} "
-                       f"({b.citation.short()}). Reviewer must select the value.",
-                refs=[a.field_id, b.field_id]))
+                       f"({b.citation.short()}). The reviewer must select the value.",
+                refs=[a.field_id, b.field_id], test_data=a.test_data or b.test_data))
     return out
 
 
 # ---------------------------------------------------------------- policy
+def policy_inputs(policy: dict) -> dict[str, dict]:
+    """Numbers a policy rule makes available to calculations (for example the stop-loss percentage)."""
+    out = {}
+    for r in policy["rule"]:
+        if r.get("exposes"):
+            out[r["exposes"]] = {"value": r["threshold"], "label": f"{r['name']} threshold, from policy rule {r['id']}",
+                                 "synthetic": False, "source": "policy"}
+    return out
+
+
 def _compare(actual: Decimal, op: str, threshold: Decimal) -> bool:
     return {"<": actual < threshold, "<=": actual <= threshold, ">": actual > threshold,
             ">=": actual >= threshold}[op]
@@ -110,14 +156,18 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
     fvals = {f.field_id: f for f in fields}
     mvals = {m.metric_id: m for m in metrics}
     results: list[PolicyResult] = []
+    known_version = bool(policy.get("version"))
     for r in policy["rule"]:
         base = dict(rule_id=r["id"], name=r["name"], clause=r["clause"], operator=r.get("operator", ""),
                     operator_source=r.get("operator_source", ""), threshold=r.get("threshold_text", ""))
         kind = r["kind"]
         synthetic = [k for k in r.get("uses_inputs", []) if inputs.get(k, {}).get("synthetic")]
         syn_note = (" Inputs " + ", ".join(synthetic) + " are synthetic test values.") if synthetic else ""
+        base["uses_test_data"] = bool(synthetic)
 
-        if kind == "missing_input":
+        if not known_version:
+            results.append(PolicyResult(actual="", status="MANUAL_REVIEW", note="policy version unknown", **base))
+        elif kind == "missing_input":
             src = fvals.get(r["field"])
             missing = src is None or src.value is None
             results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW",
@@ -126,9 +176,11 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
             results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW", note=r["note"], **base))
         elif kind == "compare":
             m = mvals.get(r["metric"])
-            if m is None or m.result is None:
-                results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW",
-                                            note="calculation unavailable", **base))
+            if m is None or m.result is None or m.status != "ok":
+                why = "calculation unavailable" if m is None or m.result is None else (
+                    f"calculation is {m.status}: {'; '.join(m.flags) or m.status}")
+                results.append(PolicyResult(actual="not available" if m is None or m.result is None else m.display,
+                                            status="MANUAL_REVIEW", note=why + syn_note, **base))
                 continue
             threshold = Decimal(r["threshold"])
             ok = _compare(m.result, r["operator"], threshold)
@@ -147,13 +199,18 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
                 res.note = "Operator taken from the wording in AU's brief." + syn_note
             results.append(res)
         elif kind == "all_positive":
-            vals = [(fid, fvals[fid].value) for fid in r["fields"] if fid in fvals]
-            if len(vals) != len(r["fields"]) or any(v is None for _, v in vals):
+            vals = [fvals.get(fid) for fid in r["fields"]]
+            if any(v is None or v.value is None for v in vals):
                 results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW",
                                             note="one or more years missing", **base))
                 continue
-            ok = all(v > 0 for _, v in vals)
-            actual = ", ".join(f"{fvals[fid].period} {fmt(v)}" for fid, v in vals)
+            doubt = [d for v in vals if (d := _doubtful(v))]
+            actual = ", ".join(f"{v.period} {fmt(v.value)}" for v in vals)
+            if doubt:
+                results.append(PolicyResult(actual=actual, status="MANUAL_REVIEW",
+                                            note="unverified input: " + "; ".join(doubt), **base))
+                continue
+            ok = all(v.value > 0 for v in vals)
             results.append(PolicyResult(actual=actual, status="CONDITIONAL",
                                         note=("Evaluates PASS" if ok else "Evaluates FAIL") + ". " + r["note"], **base))
         elif kind == "post_acquisition":
@@ -163,12 +220,10 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
         else:
             raise ValueError(f"unknown rule kind {kind}")
 
-    open_checks = [p for p in results if p.status in ("MANUAL_REVIEW", "CONDITIONAL")]
-    fails = [p for p in results if p.status == "FAIL"]
-    if policy.get("representative") or open_checks:
-        conclusion = (f"Automated conclusion blocked: {len(fails)} fail, "
-                      f"{sum(p.status == 'CONDITIONAL' for p in results)} conditional, "
-                      f"{sum(p.status == 'MANUAL_REVIEW' for p in results)} manual review"
+    n = {s: sum(p.status == s for p in results) for s in ("PASS", "FAIL", "CONDITIONAL", "MANUAL_REVIEW")}
+    if policy.get("representative") or n["CONDITIONAL"] or n["MANUAL_REVIEW"]:
+        conclusion = (f"Automated conclusion blocked: {n['FAIL']} fail, {n['CONDITIONAL']} conditional, "
+                      f"{n['MANUAL_REVIEW']} manual review"
                       + ("; policy version is representative, not AU's" if policy.get("representative") else "")
                       + ". The reviewer decides.")
     else:
@@ -180,13 +235,22 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
 def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results: list[PolicyResult],
                      consistency: list[ExceptionItem], lists: dict, metric_spec: dict) -> list[ExceptionItem]:
     items: list[ExceptionItem] = []
-    test_ids = {f.field_id for f in fields if f.test_data}
+    by_field = {f.field_id: f for f in fields}
 
     for f in fields:
         if f.status == "missing":
             items.append(ExceptionItem("", "missing field", "critical" if f.critical else "minor", f.name,
                                        f"Not in the ingested documents. Expected source: {f.note}. "
                                        "Left blank; no value was inferred.", [f.field_id]))
+        elif f.status == "not-located":
+            items.append(ExceptionItem("", "extraction failure", "critical" if f.critical else "major", f.name,
+                                       f"{f.note}. Left blank for the reviewer ({f.citation.short()}).", [f.field_id]))
+        elif f.status == "override-uncited":
+            items.append(ExceptionItem("", "uncited override", "critical", f.name,
+                                       f"Reviewer value {f.value} could not be found in the cited source "
+                                       f"({f.original_citation.short() if f.original_citation else 'no citation'}). "
+                                       "Calculations and policy checks that use it are held for review.",
+                                       [f.field_id], test_data=f.test_data))
         if f.citation and f.citation.column_x_range and f.citation.bbox:
             cx = (f.citation.bbox[0] + f.citation.bbox[2]) / 2
             x0, x1 = f.citation.column_x_range
@@ -195,15 +259,13 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
                                            f"Value {f.value} was read from a cell outside the '{f.citation.column}' "
                                            f"column (x={cx:.1f}, column spans {x0}-{x1}).", [f.field_id],
                                            test_data=f.test_data))
-        if f.value is not None and f.confidence < LOW_CONFIDENCE:
+        if f.value is not None and f.status == "extracted" and f.confidence < LOW_CONFIDENCE:
             items.append(ExceptionItem("", "low confidence", "major", f.name,
                                        f"Confidence {f.confidence:.2f} is below {LOW_CONFIDENCE:.2f}.", [f.field_id],
                                        test_data=f.test_data))
 
-    by_field = {f.field_id: f for f in fields}
     for m in metrics:
-        involved_test = bool(test_ids & set(m.inputs))
-        if m.status == "mismatch":
+        if m.status == "mismatch" or (m.matches_printed is False):
             pf = by_field.get(m.printed_field)
             footnoted = bool(pf and pf.footnote_markers)
             hint = metric_spec_hint(metric_spec, m.metric_id)
@@ -212,17 +274,19 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
                 f"Recomputed {fmt_unrounded(m.result, 6)} ({m.formula}) does not reproduce the printed "
                 f"{m.printed_value} ({pf.citation.short() if pf else ''})."
                 + (f" The printed value carries footnote '{pf.footnote_markers}'. {hint}" if footnoted else ""),
-                [m.metric_id] + m.inputs, test_data=involved_test))
-        elif m.status in ("error", "not-meaningful", "missing-input"):
-            items.append(ExceptionItem("", "calculation flag", "major", m.name, "; ".join(m.flags), [m.metric_id],
-                                       test_data=involved_test))
+                [m.metric_id] + m.inputs, test_data=m.uses_test_data))
+        elif m.status in ("error", "not-meaningful", "missing-input", "provisional"):
+            items.append(ExceptionItem("", "calculation flag", "major", m.name, "; ".join(m.flags) or m.status,
+                                       [m.metric_id], test_data=m.uses_test_data))
 
     for p in policy_results:
         if p.status == "FAIL":
             items.append(ExceptionItem("", "policy breach", "critical", p.name,
-                                       f"Actual {p.actual} vs threshold {p.threshold}. {p.note}", [p.rule_id]))
+                                       f"Actual {p.actual} vs threshold {p.threshold}. {p.note}", [p.rule_id],
+                                       test_data=p.uses_test_data))
         elif p.status == "MANUAL_REVIEW":
-            items.append(ExceptionItem("", "policy check needs review", "major", p.name, p.note, [p.rule_id]))
+            items.append(ExceptionItem("", "policy check needs review", "major", p.name, p.note, [p.rule_id],
+                                       test_data=p.uses_test_data))
 
     items += consistency
 
@@ -233,15 +297,23 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
                                    f"(not annualised, {q.citation.short()}). The three-year profitability check "
                                    "uses fiscal years, so this does not fail it, but the reviewer should weigh it.",
                                    [q.field_id]))
+    cfo = by_field.get("cfo_fy2026")
+    if cfo and isinstance(cfo.value, Decimal) and cfo.value < 0:
+        items.append(ExceptionItem("", "risk flag", "major", "Negative operating cash flow",
+                                   f"Net cash flow from operating activities is {cfo.value} in FY2026 "
+                                   f"({cfo.citation.short()}) while profit before tax is positive; the advertisement "
+                                   "lists negative operating cash flow as risk factor 11.", [cfo.field_id]))
 
     rf = lists.get("risk_factors")
     if rf:
-        nums = [int(x["number"]) for x in rf["items"]]
-        gaps = [n for n in range(1, max(nums) + 1) if n not in nums]
+        nums = sorted({int(x["number"]) for x in rf["items"]})
+        top = rf.get("expected_count") or (max(nums) if nums else 0)
+        gaps = [n for n in range(1, top + 1) if n not in nums]
         if gaps:
             items.append(ExceptionItem("", "incomplete extraction", "minor", "Risk factor headings",
-                                       f"Extracted {len(nums)} headings; numbers {', '.join(map(str, gaps))} were not "
-                                       "found in the expected layout and need a manual read.", ["risk_factors"]))
+                                       f"Extracted {len(nums)} of {top} headings; numbers "
+                                       f"{', '.join(map(str, gaps))} were not found in the expected layout and need "
+                                       "a manual read.", ["risk_factors"]))
 
     order = {"critical": 0, "major": 1, "minor": 2}
     items.sort(key=lambda e: (order[e.severity], e.kind, e.subject))

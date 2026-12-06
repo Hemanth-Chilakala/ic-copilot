@@ -1,97 +1,75 @@
 # IC Copilot
 
-Evidence-first decision support for IPO appraisal. IC Copilot drafts the IPO Working, the Investment
-Committee (IC) note, the exception report and the audit trail from the offer documents. Every
-material fact cites its source page, every calculated metric shows its formula and inputs, and a
-human approves every output. The system never makes or executes an investment decision.
+[![tests](https://github.com/Hemanth-Chilakala/ic-copilot/actions/workflows/tests.yml/badge.svg)](https://github.com/Hemanth-Chilakala/ic-copilot/actions/workflows/tests.yml)
 
-Built for **AUreka by AU Small Finance Bank**, Problem Statement 2: *AI-Powered IPO Note and
-Investment Working Automation*. Reference case: Tonbo Imaging India Limited.
+Evidence-first decision support for IPO appraisal, built for **AUreka by AU Small Finance Bank**,
+Problem Statement 2 (*AI-Powered IPO Note and Investment Working Automation*). Reference case:
+Tonbo Imaging India Limited.
 
-**Idea submission:** [deck (PDF)](docs/idea-submission/IC-Copilot-AUreka-Idea-Submission.pdf) ·
+IC Copilot drafts the IPO Working, the Investment Committee (IC) note, the exception report and the
+audit trail. Extracted facts carry their source page; table values also carry their row and column.
+Every calculated metric shows its formula and inputs. A reviewer corrects and approves drafts; the
+system never makes or executes an investment decision.
+
+> **Status: proof of concept on public data.** The deterministic core runs on Tonbo's 6-page
+> price-band advertisement. Not built yet: OCR, language-model extraction, the 554-page RHP and AU's
+> data package (policy extract, exposure summary, templates). The policy file is a labelled
+> representative, not AU's Investment Policy.
+
+**Look first:** [sample outputs](docs/sample-output/README.md) ·
+[idea deck (PDF)](docs/idea-submission/IC-Copilot-AUreka-Idea-Submission.pdf) ·
 [written submission](docs/idea-submission/IC-Copilot-AUreka-Idea-Submission.md) ·
-[video walkthrough](docs/video/README.md)
+[video walkthrough](docs/video/README.md) (link added on upload)
 
-> **Status: proof of concept on public data.** This repository implements the deterministic core
-> (ingestion, cited extraction, calculations, policy checks, exceptions, versioned review and the
-> four outputs) on Tonbo's public price-band advertisement. AU's data package has not been received,
-> the language-model extraction and OCR described in the [architecture](docs/architecture.md) are
-> not built yet, and the policy file is a labelled representative, not AU's Investment Policy.
+## Two examples from the run
 
----
+**Which EPS?** At the Rs 700 cap, FY2026 diluted EPS of Rs 8.88 gives a P/E of **78.83x**; basic EPS
+of Rs 9.19 gives **76.17x** (advertisement p. 5). The engine stores both with their column and
+reproduces both printed ratios. If FY2024 basic EPS (62.61) is planted in the diluted field, it is
+caught twice: the value sits outside its column, and the weighted-average diluted EPS recomputes to
+**19.11** against the printed **10.95**.
 
-## What it shows
+**Which 1.00%?** With 57,282,100 post-offer shares (p. 1), a holding of 572,820 shares is
+0.99999825% and passes "bank holding below 1%". A holding of 572,821 shares is exactly 1% and fails.
+Both display as 1.00%. The holdings are synthetic test inputs.
 
-Three cases run end to end on the 6-page price-band advertisement (doc `D2`):
+## What the run produces
 
-| Case | What happens | Result |
-|---|---|---|
-| Baseline | 39 fields extracted, each with page, bounding box, table, row and column | 10 of 12 printed figures reproduced exactly. The two that are not (offer-for-sale amounts) carry a footnote about the Rs 65 employee discount, so they are raised as exceptions rather than accepted. 8 mandatory fields the document does not contain (anchor book, rating, restated profit and others) are left blank and flagged. |
-| Swapped EPS (test data) | FY2024 basic EPS (62.61) is planted in the diluted EPS field | Caught two ways: the value sits outside its column, and the weighted-average diluted EPS recomputes to 19.11 against the printed 10.95. A reviewer corrects it with a reason, version 2 is generated, version 1 is kept, and the hash-chained audit log records the change. |
-| Holding at the limit (test data) | Bank holding of 572,821 shares against 57,282,100 post-offer shares | Displays as 1.00%, equals the limit, and **fails** "bank holding below 1%". The baseline's 572,820 shares (0.99999825%) also displays as 1.00% and passes. |
+| Case | Result |
+|---|---|
+| Baseline | 54 fields extracted with citations. 7 mandatory fields the advertisement does not contain (anchor book, rating, restated profit after tax and others) are left blank and flagged. 12 of 14 printed figures are reproduced exactly; the 2 that are not (offer-for-sale amounts) carry a footnote about the Rs 65 employee discount and are raised as exceptions. Risks flagged: a loss in the latest quarter and negative operating cash flow. |
+| Swapped EPS (test data) | Caught by cell placement and by the weighted-average check. A reviewer corrects it with a reason; the value is re-found in its cell, version 2 is generated, version 1 is kept, and the audit log records the change with its source page. |
+| Holding at the limit (test data) | 572,821 shares fails P5; the breach is marked TEST DATA. |
 
-Worked numbers from the advertisement, all reproduced by the engine:
+Policy checks report **PASS, FAIL, CONDITIONAL or MANUAL REVIEW**. AU's brief gives the thresholds
+for the seven mandatory checks but, apart from "below 1%", not the operators; where an operator is
+assumed the result is CONDITIONAL and the automated conclusion stays blocked. Limits whose values are
+in AU's private files go to manual review.
 
-- P/E at the Rs 700 cap: 700 / 8.88 = **78.83x** on diluted FY2026 EPS and 700 / 9.19 = **76.17x** on basic (p. 5).
-- Weighted-average diluted EPS: (8.88 x 3 + 12.70 x 2 + 13.63 x 1) / 6 = **10.945** exactly. Half-up rounding gives the printed 10.95; half-even would give 10.94 (p. 5).
-- Post-offer market capitalisation at the cap: 57,282,100 x 700 = **Rs 40,097.47 million** (p. 1).
+Reviewer safeguards: a correction needs a reason and is accepted as `corrected` only if the revised
+value is found in the source; otherwise it is an `uncited override` and every calculation and check
+that uses it is held for review. Approval binds to the stored version (its content hash is logged) and
+is refused if the configuration or source files changed since the run. A case folder cannot be
+silently overwritten.
 
 ## How it works
 
 ```
- source PDFs ──► ingest ──► extract + cite ──► validate ──► calculate + check ──► generate
- (checksummed)   doc ID,    value, unit,       duplicate    Decimal arithmetic    IPO Working (.xlsx)
-                 owner,     period, page,      printings,   on unrounded values;  IC note draft (.docx)
-                 class,     bbox, row,         column       printed figures       exception report (.md)
-                 hierarchy  column,            placement,   re-derived; policy    audit trail (.md/.jsonl)
-                            confidence         missing      rules with clauses    review page (.html)
+ source PDF ──► ingest ──► extract + cite ──► validate ──► calculate + check ──► generate
+ (checksum)     doc ID,    value, unit,       duplicate    Decimal on unrounded   IPO Working (.xlsx)
+                owner,     period, page,      printings,   values; printed        IC note draft (.docx)
+                class,     bbox; tables:      column       figures re-derived;    exception report (.md)
+                hierarchy  row + column       placement,   policy rules with      audit trail (.md/.jsonl)
+                                              missing      clauses                review page (.html)
                                                   │
                      reviewer: correct with a reason ─► new version, original kept, approval reset
 ```
 
-Three labels run through every output:
-
-| Label | Produced by | Rule |
+| Label in the outputs | Produced by | Rule |
 |---|---|---|
-| Extracted fact | `extract.py` | Accepted only with a citation (doc, page, bounding box; for tables also row and column). Missing fields are never filled in. |
-| System calculation | `engine.py` | Python `decimal` on unrounded values. The same expression is written to the workbook as a live Excel formula. |
-| Template narrative | `outputs.py` | Sentences assembled only from verified fields and calculations. In the full build a local model drafts this text from the same records. |
-
-Policy checks report **PASS, FAIL, CONDITIONAL or MANUAL REVIEW**. AU's brief states the thresholds
-for the seven mandatory checks but, apart from "below 1%", not the operators. Where an operator is
-assumed, the engine reports CONDITIONAL and blocks an automated conclusion. Limits whose values are
-in AU's private files (issuer, instrument, annual, exposure) go to manual review.
-
-## Project structure
-
-```
-ic-copilot/
-├── src/ic_copilot/
-│   ├── ingest.py        # register documents: ID, owner, classification, SHA-256, hierarchy rank
-│   ├── extract.py       # layout locators -> values with page, bbox, row and column citations
-│   ├── numbers.py       # printed-number parsing, rounding, a small Decimal expression evaluator
-│   ├── engine.py        # calculations, duplicate-printing checks, policy rules, exception register
-│   ├── pipeline.py      # runs, reviewer corrections, approvals, versioning
-│   ├── outputs.py       # Excel working, Word note, exception report, audit trail, HTML review page
-│   ├── audit.py         # append-only, hash-chained audit log
-│   └── cli.py           # command-line interface
-├── cases/tonbo/
-│   ├── case.toml        # documents, checksums, reviewer inputs (synthetic values labelled)
-│   ├── fields.toml      # 47 field specifications with locators; 8 have no source and stay missing
-│   ├── metrics.toml     # 24 calculations and 3 duplicate-printing checks
-│   └── scenarios.toml   # labelled test scenarios
-├── policy/representative_policy.toml   # 11 rules; representative, not AU's policy
-├── data/public/         # the public advertisement and SOURCES.md
-├── tests/               # 19 tests and a hand-typed answer key
-├── scripts/
-│   ├── run_demo.py      # run all three cases
-│   └── verify_excel.py  # recalculate the workbook in Excel or LibreOffice and compare
-└── docs/
-    ├── architecture.md  # design for the full build
-    ├── idea-submission/ # deck (PDF, PPTX) and written submission
-    ├── sample-output/   # outputs from the demo run, committed for review without running anything
-    └── video/           # walkthrough video and narration script
-```
+| Extracted fact | `extract.py` | Accepted only with a citation. A locator that matches nothing, or more than once, records the field as not located. |
+| System calculation | `engine.py` | Python `decimal` on unrounded values; written to the workbook as a live Excel formula. |
+| Template narrative | `outputs.py` | Sentences assembled only from verified fields and calculations. A local model drafts this text in the full build. |
 
 ## Quickstart
 
@@ -105,6 +83,7 @@ source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pip install -e .
 
+python scripts/fetch_sources.py      # downloads the advertisement and checks its SHA-256
 python scripts/run_demo.py           # all three cases, outputs under out/
 python -m unittest discover -s tests -v
 ```
@@ -121,39 +100,63 @@ python -m ic_copilot verify-audit --out out/swap
 
 Each version folder (`out/<case>/v<N>/`) holds `IPO_Working.xlsx`, `IC_Note_draft.docx`,
 `exception_report.md`, `audit_trail.md`, `exceptions.json` and `review.html`. Open `review.html` in a
-browser and expand any field to see the highlighted source excerpt.
+browser and expand a field to see its highlighted source excerpt. The workbook is a protected,
+versioned snapshot: its calculations are live formulas, but policy results do not update if a cell is
+edited. Set `IC_COPILOT_NOW` to an ISO timestamp for reproducible outputs.
 
-Set `IC_COPILOT_NOW` (an ISO timestamp) to fix the clock for reproducible outputs.
+## Project structure
+
+```
+ic-copilot/
+├── src/ic_copilot/
+│   ├── ingest.py        # register documents: ID, owner, classification, SHA-256, hierarchy rank
+│   ├── extract.py       # layout locators -> values with page and bbox (tables: row and column)
+│   ├── numbers.py       # strict printed-number parsing, rounding, a Decimal expression evaluator
+│   ├── engine.py        # calculations, guards, duplicate-printing checks, policy rules, exceptions
+│   ├── pipeline.py      # runs, evidence-checked corrections, approvals, versioning, config pinning
+│   ├── outputs.py       # Excel working, Word note, exception report, audit trail, HTML review page
+│   ├── audit.py         # append-only, hash-chained audit log with a recorded head
+│   └── cli.py           # command-line interface
+├── cases/tonbo/
+│   ├── case.toml        # documents, checksums, reviewer inputs (synthetic values labelled)
+│   ├── fields.toml      # 61 field specifications; 7 have no source in the advertisement
+│   ├── metrics.toml     # 26 calculations and 4 duplicate-printing checks
+│   └── scenarios.toml   # labelled test scenarios
+├── policy/representative_policy.toml   # 11 rules; representative, not AU's policy
+├── data/public/SOURCES.md              # where the source comes from (the PDF itself is fetched)
+├── tests/               # 28 tests and a hand-typed answer key
+├── scripts/             # fetch_sources.py, run_demo.py, verify_excel.py
+└── docs/                # architecture, idea submission, sample outputs, video
+```
 
 ## Verification
 
 | Check | How | Result |
 |---|---|---|
-| Unit and end-to-end tests | `python -m unittest discover -s tests -v` | 19 tests pass on Windows 11 (Python 3.14) and Ubuntu 24.04 (Python 3.12) |
-| Extraction accuracy | `tests/answer_key.toml`, typed by hand from the advertisement, compared field by field | 35 numeric fields and 3 dates match |
-| Calculations | Hand-worked values in the answer key | 19 of 19 match after rounding |
-| Workbook formulas | `python scripts/verify_excel.py out/tonbo/v1/IPO_Working.xlsx` recalculates in Microsoft Excel | 24 of 24 formula results equal the engine's unrounded results |
-| Audit log | Tests edit one logged value and re-verify | Tampering is detected |
+| Tests | `python -m unittest discover -s tests -v`, also run by GitHub Actions on Ubuntu and Windows | 28 tests pass |
+| Extraction | `tests/answer_key.toml`, typed by hand from the advertisement, compared field by field | 50 numeric fields and 3 dates match |
+| Calculations | hand-worked values in the answer key | 21 of 21 match after rounding |
+| Workbook formulas | `python scripts/verify_excel.py <workbook>` recalculates in Microsoft Excel (needs `pywin32`) or LibreOffice (`soffice` on PATH) and compares with the engine's unrounded results | 26 of 26 equal, in each of the four sample workbooks |
+| Audit log | tests edit one logged value and remove the last line | both detected (the second through the head recorded in the case state) |
 
-Not yet tested: any scanned page (OCR is not built), the 554-page RHP, AU's policy extract and
-templates, Mainboard versus SME template switching, and drafting time against a manual baseline.
+Not yet tested: scanned pages (no OCR), the RHP, AU's policy extract and templates, Mainboard versus
+SME template switching, and drafting time against a manual baseline.
 
 ## Security and privacy
 
-- Only public documents are in the repository. `.gitignore` blocks `data/private/`, `data/internal/`,
-  `.env` files, keys and databases.
-- Holdings and exposure figures in the demo are synthetic and labelled TEST DATA in every output.
-- Every source file is checksummed at ingestion; a changed file fails the run.
-- No network access, no external API and no secrets are used.
+- Only public material is used. The advertisement is fetched from the publisher and checksum-checked
+  rather than redistributed, because it is marked not for distribution outside India. The sample
+  outputs include short excerpts of it as citation evidence.
+- `.gitignore` blocks `data/private/`, `data/internal/`, run state, `.env` files, keys and databases.
+- Holdings and exposure figures are synthetic and marked TEST DATA in every output that uses them.
+- No external API, no secrets, no network access except `fetch_sources.py`.
 
 ## Roadmap (prototype phase, 10-20 December 2026)
 
-See [architecture.md](docs/architecture.md). In order: OCR for scanned pages (Tesseract, English and
-Hindi), RHP ingestion with model-proposed fields that must carry a cited span, AU's templates and
-policy clauses once received, a browser review screen over the same state, and a timed comparison
-against manual drafting.
+See [architecture.md](docs/architecture.md): OCR for scanned pages (English and Hindi), RHP ingestion
+with model-proposed fields that must carry a cited span, AU's templates and policy clauses, a browser
+review screen over the same state, and a timed comparison against manual drafting.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The included advertisement is a public statutory document and is not
-covered by the licence.
+MIT. See [LICENSE](LICENSE). Source documents are not included and are not covered by the licence.

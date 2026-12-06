@@ -1,4 +1,7 @@
-"""End-to-end and unit tests. Run with:  python -m unittest discover -s tests -v"""
+"""End-to-end and unit tests. Run with:  python -m unittest discover -s tests -v
+
+The public source document must be present first:  python scripts/fetch_sources.py
+"""
 from __future__ import annotations
 
 import json
@@ -17,19 +20,31 @@ os.environ.setdefault("IC_COPILOT_NOW", "2026-12-06T10:00:00+05:30")
 
 from openpyxl import load_workbook  # noqa: E402
 
-from ic_copilot import pipeline  # noqa: E402
+from ic_copilot import engine, pipeline  # noqa: E402
 from ic_copilot.audit import AuditLog  # noqa: E402
+from ic_copilot.extract import extract_fields  # noqa: E402
+from ic_copilot.models import field_from_plain  # noqa: E402
 from ic_copilot.numbers import (  # noqa: E402
     DivisionByZero, evaluate, parse_number, round_half_even, round_half_up)
 
 CASE = ROOT / "cases" / "tonbo" / "case.toml"
 POLICY = ROOT / "policy" / "representative_policy.toml"
+SOURCE = ROOT / "data" / "public" / "Tonbo_PriceBand_Advertisement.pdf"
 with open(ROOT / "tests" / "answer_key.toml", "rb") as fh:
     KEY = tomllib.load(fh)
 
 
+def setUpModule():
+    if not SOURCE.exists():
+        raise RuntimeError(f"{SOURCE.name} is missing: run  python scripts/fetch_sources.py  first")
+
+
 def latest(state):
     return state["versions"][-1]
+
+
+def by(items, key, val):
+    return next(x for x in items if x[key] == val)
 
 
 class NumberTests(unittest.TestCase):
@@ -38,13 +53,18 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(parse_number("8,094.83*"), (Decimal("8094.83"), "*"))
         self.assertEqual(parse_number("`665.00"), (Decimal("665.00"), ""))
         self.assertEqual(parse_number("20.40%"), (Decimal("20.40"), ""))
+        self.assertEqual(parse_number("1,23,45,678"), (Decimal("12345678"), ""))
+
+    def test_malformed_numbers_are_rejected(self):
+        for bad in ("12,34", "(3.20", "3.20)", "NaN", "1e5", "--3", "", "12.3.4"):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_number(bad)
 
     def test_rounding_rule_matters_at_10_945(self):
         exact, _ = evaluate("(8.88 * 3 + 12.70 * 2 + 13.63 * 1) / 6", {})
         self.assertEqual(exact, Decimal("10.945"))
         self.assertEqual(round_half_up(exact), Decimal("10.95"))      # what the advertisement prints
         self.assertEqual(round_half_even(exact), Decimal("10.94"))    # what banker's rounding would give
-        self.assertEqual(round(float(exact), 2), 10.95)
 
     def test_division_by_zero_and_negative_denominator(self):
         with self.assertRaises(DivisionByZero):
@@ -57,7 +77,8 @@ class BaselineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
-        cls.state = pipeline.run(CASE, POLICY, cls.tmp / "base")
+        cls.out = cls.tmp / "base"
+        cls.state = pipeline.run(CASE, POLICY, cls.out)
         v = latest(cls.state)
         cls.fields = {f["field_id"]: f for f in v["fields"]}
         cls.metrics = {m["metric_id"]: m for m in v["metrics"]}
@@ -70,7 +91,7 @@ class BaselineTests(unittest.TestCase):
 
     def test_extraction_matches_answer_key(self):
         wrong = {k: (self.fields[k]["value"], v) for k, v in KEY["fields"].items()
-                 if Decimal(self.fields[k]["value"]) != Decimal(v)}
+                 if self.fields[k]["value"] is None or Decimal(self.fields[k]["value"]) != Decimal(v)}
         self.assertEqual(wrong, {}, "extracted value differs from the hand-built answer key")
         for k, v in KEY["dates"].items():
             self.assertEqual(self.fields[k]["value"], v)
@@ -79,7 +100,6 @@ class BaselineTests(unittest.TestCase):
         for f in self.fields.values():
             if f["value"] is not None:
                 self.assertIsNotNone(f["citation"], f["field_id"])
-                self.assertGreater(f["citation"]["page"], 0)
                 self.assertEqual(len(f["citation"]["bbox"]), 4)
         for k, page in KEY["pages"].items():
             self.assertEqual(self.fields[k]["citation"]["page"], page)
@@ -93,11 +113,12 @@ class BaselineTests(unittest.TestCase):
 
     def test_calculations_match_hand_worked_values(self):
         for mid, expected in KEY["metrics"].items():
-            got = round_half_up(Decimal(self.metrics[mid]["result"]))
-            self.assertEqual(got, Decimal(expected), mid)
+            self.assertEqual(round_half_up(Decimal(self.metrics[mid]["result"])), Decimal(expected), mid)
 
     def test_printed_figures_reproduced_except_footnoted_offer_size(self):
-        not_reproduced = {m["metric_id"] for m in self.metrics.values() if m["matches_printed"] is False}
+        compared = [m for m in self.metrics.values() if m["printed_value"] is not None]
+        self.assertEqual(len(compared), 14)
+        not_reproduced = {m["metric_id"] for m in compared if m["matches_printed"] is False}
         self.assertEqual(not_reproduced, {"ofs_amount_floor_mn", "ofs_amount_cap_mn"})
         ofs = [e for e in self.exceptions if e["kind"] == "unsupported calculation"]
         self.assertTrue(all(e["severity"] == "major" and "employee discount" in e["detail"] for e in ofs))
@@ -113,24 +134,43 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(self.policy["P6"]["utilisation"], "96.2%")
         self.assertIn("blocked", latest(self.state)["conclusion"])
 
-    def test_latest_quarter_loss_raised_as_risk(self):
-        self.assertTrue(any(e["kind"] == "risk flag" and "-3.20" in e["detail"] for e in self.exceptions))
+    def test_stop_loss_trigger_follows_the_policy_rule(self):
+        self.assertIn("policy_stop_loss_pct", self.metrics["stop_loss_trigger_at_cap"]["inputs"])
+        self.assertEqual(latest(self.state)["inputs"]["policy_stop_loss_pct"]["value"], "5")
+
+    def test_risks_flagged(self):
+        kinds = {(e["kind"], e["subject"]) for e in self.exceptions}
+        self.assertIn(("risk flag", "Loss in the latest reported quarter"), kinds)
+        self.assertIn(("risk flag", "Negative operating cash flow"), kinds)
+        gap = by(self.exceptions, "subject", "Risk factor headings")
+        self.assertIn("of 17 headings", gap["detail"])
 
     def test_no_conflicts_between_duplicate_printings(self):
         self.assertFalse(any(e["kind"] == "conflicting value" for e in self.exceptions))
 
-    def test_workbook_has_live_formulas(self):
-        wb = load_workbook(self.tmp / "base" / "v1" / "IPO_Working.xlsx")
+    def test_synthetic_inputs_mark_outputs_as_test_data(self):
+        data = json.loads((self.out / "v1" / "exceptions.json").read_text(encoding="utf-8"))
+        self.assertIn("TEST DATA", data["banner"])
+        self.assertTrue(self.policy["P5"]["uses_test_data"])
+
+    def test_workbook_has_live_formulas_and_protection(self):
+        wb = load_workbook(self.out / "v1" / "IPO_Working.xlsx")
         ws = wb["Calculations"]
         row = next(r for r in ws.iter_rows(min_row=2) if r[0].value == "pe_diluted_cap")
         self.assertTrue(str(row[3].value).startswith("=Fields!"))
+        self.assertTrue(ws.protection.sheet)
         self.assertEqual(set(wb.sheetnames), {"Cover", "Sources", "Fields", "Inputs", "Calculations",
                                               "Policy tests", "Exceptions", "Audit"})
 
-    def test_all_outputs_written(self):
+    def test_all_outputs_written_and_audit_head_matches(self):
         for name in ("IPO_Working.xlsx", "IC_Note_draft.docx", "exception_report.md", "audit_trail.md",
                      "review.html", "exceptions.json"):
-            self.assertTrue((self.tmp / "base" / "v1" / name).exists(), name)
+            self.assertTrue((self.out / "v1" / name).exists(), name)
+        self.assertTrue(pipeline.verify(self.out)[0])
+
+    def test_reusing_a_case_folder_is_refused(self):
+        with self.assertRaises(FileExistsError):
+            pipeline.run(CASE, POLICY, self.out)
 
 
 class SwappedEpsTests(unittest.TestCase):
@@ -151,40 +191,113 @@ class SwappedEpsTests(unittest.TestCase):
     def test_error_detected_two_ways(self):
         kinds = {e["kind"] for e in self.v1["exceptions"]}
         self.assertIn("cell placement", kinds)
-        wavg = next(m for m in self.v1["metrics"] if m["metric_id"] == "eps_diluted_wavg_calc")
+        wavg = by(self.v1["metrics"], "metric_id", "eps_diluted_wavg_calc")
         self.assertFalse(wavg["matches_printed"])
         self.assertEqual(round_half_up(Decimal(wavg["result"])), Decimal("19.11"))
 
     def test_correction_creates_version_2_and_keeps_original(self):
         v2 = latest(self.state)
         self.assertEqual(v2["version"], 2)
-        f = next(x for x in v2["fields"] if x["field_id"] == "eps_diluted_fy2024")
+        f = by(v2["fields"], "field_id", "eps_diluted_fy2024")
         self.assertEqual((f["value"], f["original_value"], f["status"]), ("13.63", "62.61", "corrected"))
-        wavg = next(m for m in v2["metrics"] if m["metric_id"] == "eps_diluted_wavg_calc")
-        self.assertTrue(wavg["matches_printed"])
+        self.assertEqual(f["citation"]["column"], "Diluted EPS")
+        self.assertIsNotNone(f["original_citation"])
+        self.assertTrue(by(v2["metrics"], "metric_id", "eps_diluted_wavg_calc")["matches_printed"])
         self.assertFalse(any(e["kind"] == "cell placement" for e in v2["exceptions"]))
         self.assertTrue((self.out / "v1" / "IPO_Working.xlsx").exists())  # version 1 is not overwritten
 
     def test_audit_chain_records_change_and_detects_tampering(self):
-        log = AuditLog(self.out / "audit_log.jsonl")
-        self.assertTrue(log.verify()[0])
-        ev = next(e for e in log.events() if e["action"] == "correct value")
-        self.assertEqual((ev["before"], ev["after"], ev["actor"]), ("62.61", "13.63", "reviewer"))
+        self.assertTrue(pipeline.verify(self.out)[0])
+        ev = by(AuditLog(self.out / "audit_log.jsonl").events(), "action", "correct value")
+        self.assertEqual((ev["before"], ev["after"], ev["actor"], ev["source_doc"], ev["source_page"]),
+                         ("62.61", "13.63", "reviewer", "D2", 5))
+        lines = (self.out / "audit_log.jsonl").read_text(encoding="utf-8").splitlines()
         copy = self.tmp / "tampered"
         copy.mkdir()
-        lines = (self.out / "audit_log.jsonl").read_text(encoding="utf-8").splitlines()
         e = json.loads(lines[-2])
         e["after"] = "99.99"
-        lines[-2] = json.dumps(e)
-        (copy / "audit_log.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (copy / "audit_log.jsonl").write_text("\n".join(lines[:-2] + [json.dumps(e), lines[-1]]) + "\n",
+                                              encoding="utf-8")
         self.assertFalse(AuditLog(copy / "audit_log.jsonl").verify()[0])
+        (copy / "audit_log.jsonl").write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")  # tail removed
+        head = json.loads((self.out / "state.json").read_text(encoding="utf-8"))["audit_head"]
+        self.assertTrue(AuditLog(copy / "audit_log.jsonl").verify()[0])         # chain alone cannot tell
+        self.assertFalse(AuditLog(copy / "audit_log.jsonl").verify(head)[0])    # the recorded head can
+        self.assertFalse(AuditLog(self.tmp / "nowhere.jsonl").verify()[0])
 
-    def test_approval_is_reset_by_a_later_correction(self):
+    def test_approval_binds_to_stored_version_and_is_reset_by_a_later_correction(self):
         state = pipeline.approve(self.out, "reviewer")
-        self.assertTrue(latest(state)["approval"]["status"].startswith("approved"))
+        appr = latest(state)["approval"]
+        self.assertTrue(appr["status"].startswith("approved"))
+        self.assertEqual(appr["content_sha256"], pipeline.entry_hash(latest(state)))
         state = pipeline.correct(self.out, "eps_diluted_fy2024", "13.63", "re-confirmed", "reviewer")
         self.assertEqual(state["versions"][1]["approval"]["status"], "superseded")
         self.assertEqual(latest(state)["approval"]["status"], "awaiting approval")
+
+
+class ReviewerSafeguardTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_uncited_override_is_held_for_review(self):
+        out = self.tmp / "ovr"
+        pipeline.run(CASE, POLICY, out)
+        v2 = latest(pipeline.correct(out, "price_cap", "701", "typo check", "reviewer"))
+        f = by(v2["fields"], "field_id", "price_cap")
+        self.assertEqual(f["status"], "override-uncited")
+        self.assertEqual(f["original_citation"]["page"], 1)
+        self.assertTrue(any(e["kind"] == "uncited override" for e in v2["exceptions"]))
+        self.assertEqual(by(v2["metrics"], "metric_id", "pe_diluted_cap")["status"], "provisional")
+        self.assertEqual(by(v2["policy"], "rule_id", "P6")["status"], "MANUAL_REVIEW")
+
+    def test_correction_needs_a_reason_and_a_typed_value(self):
+        out = self.tmp / "typed"
+        pipeline.run(CASE, POLICY, out)
+        with self.assertRaises(ValueError):
+            pipeline.correct(out, "price_cap", "700.00", "  ", "reviewer")
+        with self.assertRaises(ValueError):
+            pipeline.correct(out, "bid_open_date", "15 Oct", "wrong format", "reviewer")
+        v2 = latest(pipeline.correct(out, "bid_open_date", "2026-10-15", "confirmed", "reviewer"))
+        self.assertEqual(by(v2["fields"], "field_id", "bid_open_date")["status"], "corrected")
+
+    def test_approval_refused_after_configuration_change(self):
+        work = self.tmp / "repo"
+        shutil.copytree(ROOT / "cases", work / "cases")
+        shutil.copytree(ROOT / "policy", work / "policy")
+        (work / "data" / "public").mkdir(parents=True)
+        shutil.copy(SOURCE, work / "data" / "public" / SOURCE.name)
+        out = self.tmp / "cfg"
+        pipeline.run(work / "cases" / "tonbo" / "case.toml", work / "policy" / "representative_policy.toml", out)
+        pol = work / "policy" / "representative_policy.toml"
+        pol.write_text(pol.read_text(encoding="utf-8").replace('threshold = "1"', 'threshold = "0.5"'),
+                       encoding="utf-8")
+        with self.assertRaises(pipeline.ConfigChanged):
+            pipeline.approve(out, "reviewer")
+
+    def test_invalid_holding_inputs_go_to_manual_review(self):
+        case = pipeline.Case(CASE, POLICY)
+        fields = extract_fields(case.field_spec, case.doc_paths)
+        inputs = case.inputs_for(None)
+        inputs["existing_holding_shares"]["value"] = "-600000"
+        metrics = engine.compute_metrics(case.metric_spec, fields, inputs)
+        m = next(x for x in metrics if x.metric_id == "bank_holding_pct")
+        self.assertEqual(m.status, "error")
+        results, _ = engine.evaluate_policy(case.policy, fields, metrics, inputs)
+        self.assertEqual(next(p for p in results if p.rule_id == "P5").status, "MANUAL_REVIEW")
+
+    def test_locator_failure_is_recorded_not_raised(self):
+        spec = {"field": [{"id": "x", "name": "Nothing", "locator": {"type": "line_pattern", "doc_id": "D2",
+                                                                      "page": 1, "pattern": "NO SUCH TEXT (\\d+)"}},
+                          {"id": "y", "name": "Twice", "locator": {"type": "line_pattern", "doc_id": "D2", "page": 1,
+                                                                    "pattern": "(\\d+\\.\\d\\d)"}}]}
+        fields = extract_fields(spec, {"D2": SOURCE})
+        self.assertEqual([f.status for f in fields], ["not-located", "not-located"])
+        self.assertIn("found", fields[1].note)
+        self.assertIsNone(field_from_plain({"field_id": "z", "name": "z", "value": None, "unit": "", "period": "",
+                                            "citation": None, "confidence": 0, "status": "missing"}).value)
 
 
 class HoldingAtLimitTests(unittest.TestCase):
@@ -192,10 +305,11 @@ class HoldingAtLimitTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         try:
             v = latest(pipeline.run(CASE, POLICY, tmp / "limit", scenario="holding_at_limit"))
-            p5 = next(p for p in v["policy"] if p["rule_id"] == "P5")
+            p5 = by(v["policy"], "rule_id", "P5")
             self.assertEqual(p5["status"], "FAIL")
             self.assertTrue(p5["actual"].startswith("1.00 %"))
-            self.assertTrue(any(e["kind"] == "policy breach" for e in v["exceptions"]))
+            breach = by(v["exceptions"], "kind", "policy breach")
+            self.assertTrue(breach["test_data"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

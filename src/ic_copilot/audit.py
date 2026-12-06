@@ -1,6 +1,8 @@
 """Append-only, hash-chained audit log (JSON Lines).
 
 Each event stores the SHA-256 of the previous event, so editing or deleting any line breaks the chain.
+The case state records the expected head (event count and last hash), so truncating the tail is
+detected too.
 """
 from __future__ import annotations
 
@@ -27,6 +29,10 @@ class AuditLog:
         with open(self.path, encoding="utf-8") as fh:
             return [json.loads(line) for line in fh if line.strip()]
 
+    def head(self) -> dict[str, Any]:
+        ev = self.events()
+        return {"count": len(ev), "hash": ev[-1]["hash"] if ev else GENESIS}
+
     def append(self, *, ts: str, actor: str, action: str, version: int, **detail: Any) -> dict[str, Any]:
         events = self.events()
         event = {
@@ -44,9 +50,17 @@ class AuditLog:
             fh.write(json.dumps(event, ensure_ascii=False) + "\n")
         return event
 
-    def verify(self) -> tuple[bool, str]:
+    def verify(self, expected_head: dict[str, Any] | None = None) -> tuple[bool, str]:
+        if not self.path.exists():
+            return False, "audit log not found"
+        try:
+            events = self.events()
+        except json.JSONDecodeError as exc:
+            return False, f"malformed line: {exc}"
+        if not events:
+            return False, "audit log is empty"
         prev = GENESIS
-        for n, event in enumerate(self.events(), start=1):
+        for n, event in enumerate(events, start=1):
             if event.get("seq") != n:
                 return False, f"event {n}: sequence number is {event.get('seq')}"
             if event.get("prev_hash") != prev:
@@ -54,4 +68,8 @@ class AuditLog:
             if _digest(event) != event.get("hash"):
                 return False, f"event {n}: contents do not match its hash"
             prev = event["hash"]
-        return True, f"{len(self.events())} events, chain intact"
+        if expected_head is not None:
+            if expected_head.get("count") != len(events) or expected_head.get("hash") != prev:
+                return False, (f"log has {len(events)} events ending {prev[:12]}, but the case state expects "
+                               f"{expected_head.get('count')} ending {str(expected_head.get('hash'))[:12]}")
+        return True, f"{len(events)} events, chain intact" + (", head matches case state" if expected_head else "")

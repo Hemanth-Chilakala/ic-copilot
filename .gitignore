@@ -9,6 +9,11 @@ dist/
 
 # Run outputs (regenerate with scripts/run_demo.py; curated samples live in docs/sample-output)
 out/
+state.json
+*.staging/
+
+# Source documents are fetched, not redistributed (see data/public/SOURCES.md)
+data/public/*.pdf
 
 # Secrets and private data: never commit
 .env

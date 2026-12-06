@@ -29,11 +29,15 @@ LABELS = {
     "calc": ("System calculation", RGBColor(0x7A, 0x2E, 0x8E)),
     "narr": ("Template narrative", RGBColor(0x4C, 0x1D, 0x6E)),
     "na": ("Not available", RGBColor(0x8A, 0x80, 0x90)),
+    "nx": ("Not extracted yet", RGBColor(0x8A, 0x80, 0x90)),
     "rev": ("For the reviewer", RGBColor(0xB4, 0x23, 0x23)),
 }
 
 
-def write_all(case, state: dict, entry: dict, vdir: Path, result: dict, fields: list[Field], lists: dict) -> None:
+def write_all(case, state: dict, entry: dict, vdir: Path, result: dict, fields: list[Field], lists: dict,
+              pending_event: bool = False) -> None:
+    """Write every output for one version. With pending_event, the caller rewrites the audit trail after
+    logging the generation event."""
     vdir.mkdir(parents=True, exist_ok=True)
     out_dir = vdir.parent
     audit = AuditLog(out_dir / "audit_log.jsonl").events()
@@ -41,9 +45,10 @@ def write_all(case, state: dict, entry: dict, vdir: Path, result: dict, fields: 
     write_workbook(ctx, vdir / "IPO_Working.xlsx")
     write_note(ctx, vdir / "IC_Note_draft.docx")
     write_exception_report(ctx, vdir / "exception_report.md")
-    write_audit_trail(ctx, vdir / "audit_trail.md")
+    write_audit_trail_file(state, out_dir, vdir / "audit_trail.md")
     with open(vdir / "exceptions.json", "w", encoding="utf-8") as fh:
-        json.dump(entry["exceptions"], fh, indent=1, ensure_ascii=False)
+        json.dump({"banner": ctx.banner(), "version": ctx.version, "exceptions": entry["exceptions"]}, fh, indent=1,
+                  ensure_ascii=False)
     write_review_page(ctx, vdir / "review.html")
 
 
@@ -54,8 +59,12 @@ class _Context:
         self.f = {x.field_id: x for x in fields}
         self.m = {x.metric_id: x for x in result["metrics"]}
         self.version = entry["version"]
-        self.test = bool(state.get("scenario")) or any(x.test_data for x in fields)
         self.inputs = entry["inputs"]
+        self.synthetic = sorted(k for k, v in self.inputs.items() if v.get("synthetic"))
+        self.test = bool(state.get("scenario")) or any(x.test_data for x in fields) or bool(self.synthetic)
+        self.suspect = {r for e in result["exceptions"] if e.kind in ("cell placement", "uncited override",
+                                                                       "conflicting value", "extraction failure")
+                        for r in e.refs}
 
     def cite(self, field_id: str) -> str:
         x = self.f.get(field_id)
@@ -65,7 +74,8 @@ class _Context:
         x = self.f.get(field_id)
         if x is None or x.value is None:
             return "n/a"
-        return fmt(x.value, places) if isinstance(x.value, Decimal) else str(x.value)
+        text = fmt(x.value, places) if isinstance(x.value, Decimal) else str(x.value)
+        return text + (" (SUSPECT, see exceptions)" if field_id in self.suspect else "")
 
     def mv(self, metric_id: str, places: int = 2) -> str:
         x = self.m.get(metric_id)
@@ -75,7 +85,10 @@ class _Context:
         parts = [f"DRAFT FOR REVIEW - version {self.version} - {self.entry['approval']['status']}",
                  "decision support only; no investment decision is made by this system"]
         if self.test:
-            parts.insert(1, f"TEST DATA (scenario: {self.state.get('scenario')})")
+            what = [f"scenario {self.state['scenario']}"] if self.state.get("scenario") else []
+            if self.synthetic:
+                what.append("synthetic inputs: " + ", ".join(self.synthetic))
+            parts.insert(1, "TEST DATA (" + "; ".join(what or ["labelled test values"]) + ")")
         if self.state.get("policy_representative"):
             parts.append(f"policy {self.state['policy_version']} is representative, not AU's")
         return " | ".join(parts)
@@ -120,6 +133,10 @@ def write_workbook(ctx: _Context, path: Path) -> None:
         ("How to read", "Fields: extracted facts with page citations. Calculations: live Excel formulas over "
                         "the Fields and Inputs sheets; column E holds the engine's unrounded Python result for "
                         "comparison. Nothing in this workbook is an investment decision."),
+        ("Snapshot", "This workbook is a versioned snapshot. Sheets are protected without a password so they "
+                     "are not changed by accident; policy results are not live formulas and do not update if an "
+                     "input is edited. Make changes through a reviewer correction, which creates a new version. "
+                     "Formula results appear when the file is opened in Excel, which recalculates on open."),
     ]
     for r in rows:
         cover.append(r)
@@ -149,7 +166,7 @@ def write_workbook(ctx: _Context, path: Path) -> None:
                    x.confidence, ("TEST DATA: " if x.test_data else "") + x.status, "yes" if x.critical else "",
                    (f"original {x.original_value}; " if x.original_value is not None else "") + x.note])
         refs[x.field_id] = f"Fields!$C${n}"
-        if x.status == "missing":
+        if x.status in ("missing", "not-located", "override-uncited") or x.field_id in ctx.suspect:
             fs.cell(row=n, column=3).font = Font(color="B42323", bold=True)
 
     inp = _sheet(wb, "Inputs", ["Input", "Value", "Label", "Synthetic"], [30, 14, 60, 10])
@@ -197,6 +214,10 @@ def write_workbook(ctx: _Context, path: Path) -> None:
         for row in ws.iter_rows(min_row=2):
             for c in row:
                 c.alignment = WRAP
+    for ws in wb.worksheets:
+        ws.protection.sheet = True  # no password: a guard against accidental edits, not a security control
+        ws.protection.formatColumns = False
+    wb.calculation.fullCalcOnLoad = True
     wb.save(path)
 
 
@@ -283,8 +304,9 @@ def write_note(ctx: _Context, path: Path) -> None:
     _p(doc, "calc", f"{len(ctx.result['exceptions'])} exceptions are open ({len(crit)} critical). See the exception report.")
 
     doc.add_heading("2. Company and industry profile", level=1)
-    _p(doc, "na", "Business description, products, customers and industry overview need the RHP sections 'Our "
-                  "Business' and 'Industry Overview', which are not ingested in this proof of concept.")
+    _p(doc, "nx", "The advertisement's risk-factor text describes the business in outline (D2 pp. 1-3), but this "
+                  "proof of concept does not extract it. A full profile needs the RHP sections 'Our Business' and "
+                  "'Industry Overview'.")
 
     doc.add_heading("3. Issue details", level=1)
     rows = []
@@ -316,7 +338,21 @@ def write_note(ctx: _Context, path: Path) -> None:
                     f"{ctx.v('ronw_wavg')}% {ctx.cite('ronw_wavg')}.")
     _p(doc, "fact", f"The three months ended 30 June 2026 show diluted EPS of Rs {ctx.v('eps_diluted_q1fy27')}, not "
                     f"annualised {ctx.cite('eps_diluted_q1fy27')}.")
-    _p(doc, "na", "Revenue, EBITDA, margins, leverage and cash flows need the RHP's restated financial statements.")
+    rows = []
+    for label, rev, pbt, cfo in (("Q1 FY2027 (3 months to 30 Jun 2026)", "revenue_q1fy27", "pbt_q1fy27", "cfo_q1fy27"),
+                                 ("FY2026", "revenue_fy2026", "pbt_fy2026", "cfo_fy2026"),
+                                 ("FY2025", "revenue_fy2025", "pbt_fy2025", "cfo_fy2025"),
+                                 ("FY2024", "revenue_fy2024", "pbt_fy2024", "cfo_fy2024")):
+        rows.append([label, ctx.v(rev), ctx.v(pbt), ctx.v(cfo)])
+    _table(doc, ["Period", "Revenue from operations (Rs million) [D2 p.1]", "Profit before tax [D2 p.3]",
+                 "Net cash from operations [D2 p.3]"], rows)
+    _p(doc, "calc", f"Revenue changed {ctx.mv('revenue_growth_fy2025')}% in FY2025 and {ctx.mv('revenue_growth_fy2026')}% "
+                    "in FY2026; both reproduce the percentages printed on p. 1. Operating cash flow was negative in "
+                    "FY2025, FY2026 and the latest quarter while profit before tax was positive in the fiscal years.")
+    _p(doc, "fact", "The p. 3 cash-flow table does not state its unit, so its figures are shown as printed and no "
+                    "margin is computed against revenue.")
+    _p(doc, "na", "EBITDA, leverage, borrowings and restated profit after tax need the RHP's restated financial "
+                  "statements.")
 
     doc.add_heading("5. Strengths", level=1)
     _p(doc, "na", "Competitive strengths need the RHP section 'Our Business'; none are asserted here.")
@@ -332,8 +368,9 @@ def write_note(ctx: _Context, path: Path) -> None:
     rows = []
     for mid in ("pe_basic_floor", "pe_basic_cap", "pe_diluted_floor", "pe_diluted_cap"):
         m = ctx.m[mid]
-        rows.append([m.name, m.formula, m.display, m.printed_value, "yes" if m.matches_printed else "NO"])
-    _table(doc, ["Metric", "Formula", "Computed", "Printed", "Reproduced"], rows)
+        rows.append([m.name, m.formula, m.display, m.printed_value, ctx.cite(m.printed_field),
+                     "yes" if m.matches_printed else "NO"])
+    _table(doc, ["Metric", "Formula", "Computed", "Printed", "Printed at", "Reproduced"], rows)
     _p(doc, "calc", f"At the cap, the diluted P/E is {ctx.mv('pe_vs_peer_pct')}% relative to the peer-group average "
                     f"of {ctx.v('peer_avg_pe')}x {ctx.cite('peer_avg_pe')}. The basis matters: on basic EPS the P/E at "
                     f"the cap is {ctx.mv('pe_basic_cap')}x, on diluted EPS {ctx.mv('pe_diluted_cap')}x. This note uses "
@@ -376,11 +413,14 @@ def write_exception_report(ctx: _Context, path: Path) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_audit_trail(ctx: _Context, path: Path) -> None:
-    ok, msg = AuditLog(path.parent.parent / "audit_log.jsonl").verify()
-    lines = [f"# Audit trail: {ctx.state['issuer']}", "", f"Chain check: {'intact' if ok else 'BROKEN'} ({msg}).", "",
+def write_audit_trail_file(state: dict, out_dir: Path, path: Path) -> None:
+    log = AuditLog(out_dir / "audit_log.jsonl")
+    ok, msg = log.verify(state.get("audit_head"))
+    test = " (case uses TEST DATA)" if state.get("scenario") or any(
+        v.get("synthetic") for v in state["versions"][-1]["inputs"].values()) else ""
+    lines = [f"# Audit trail: {state['issuer']}{test}", "", f"Chain check: {'intact' if ok else 'BROKEN'} ({msg}).", "",
              "| Seq | Time | Actor | Action | Version | Detail |", "|---|---|---|---|---|---|"]
-    for ev in ctx.audit:
+    for ev in log.events():
         lines.append(f"| {ev['seq']} | {ev['ts']} | {ev['actor']} | {ev['action']} | {ev['version']} | "
                      f"{_event_detail(ev).replace('|', '/')} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -428,7 +468,7 @@ def write_review_page(ctx: _Context, path: Path) -> None:
     metrics = ctx.result["metrics"]
     reproduced = [m for m in metrics if m.printed_value is not None]
     n_ok = sum(bool(m.matches_printed) for m in reproduced)
-    cites = sum(1 for x in ctx.fields if x.citation)
+    cites = sum(1 for x in ctx.fields if x.citation and x.value is not None)
     missing_crit = sum(1 for x in ctx.fields if x.status == "missing" and x.critical)
     kpis = [
         (f"{cites}", "fields extracted, each with a page citation"),
@@ -445,13 +485,13 @@ def write_review_page(ctx: _Context, path: Path) -> None:
            f"<div class='banner{' test' if ctx.test else ''}'>{e(ctx.banner())}</div><main>",
            "<div class='kpis'>" + "".join(f"<div class='kpi'><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in kpis) + "</div>"]
 
-    out.append("<section><h2>Exceptions</h2><table><tr><th>ID</th><th>Severity</th><th>Type</th><th>Subject</th><th>Detail</th></tr>")
+    out.append("<section id='exceptions'><h2>Exceptions</h2><table><tr><th>ID</th><th>Severity</th><th>Type</th><th>Subject</th><th>Detail</th></tr>")
     for x in ctx.result["exceptions"]:
         out.append(f"<tr><td>{x.exc_id}</td><td><span class='pill {x.severity}'>{x.severity}</span></td><td>{e(x.kind)}</td>"
                    f"<td>{e(x.subject)}{' <span class=\"pill critical\">TEST DATA</span>' if x.test_data else ''}</td><td>{e(x.detail)}</td></tr>")
     out.append("</table></section>")
 
-    out.append(f"<section><h2>Policy checks  ·  {e(ctx.state['policy_version'])}</h2><table><tr><th>Rule</th><th>Check</th>"
+    out.append(f"<section id='policy'><h2>Policy checks  ·  {e(ctx.state['policy_version'])}</h2><table><tr><th>Rule</th><th>Check</th>"
                "<th>Clause</th><th>Threshold</th><th>Actual</th><th>Status</th><th>Note</th></tr>")
     for p in pol:
         util = f"<br><span class='small'>utilisation {p.utilisation}, headroom {p.headroom}</span>" if p.utilisation else ""
@@ -460,7 +500,7 @@ def write_review_page(ctx: _Context, path: Path) -> None:
                    f"<td class='small'>{e(p.note)}</td></tr>")
     out.append(f"<tr><td colspan='7'><b>{e(ctx.entry['conclusion'])}</b></td></tr></table></section>")
 
-    out.append("<section><h2>Calculations (deterministic, unrounded)</h2><table><tr><th>Metric</th><th>Formula</th>"
+    out.append("<section id='calculations'><h2>Calculations (deterministic, unrounded)</h2><table><tr><th>Metric</th><th>Formula</th>"
                "<th>Inputs</th><th>Result</th><th>Unrounded</th><th>Printed</th><th>Status</th></tr>")
     for m in metrics:
         inputs = "<br>".join(f"<span class='mono'>{e(i)}</span> = {e(_input_text(ctx, i))}" for i in m.inputs)
@@ -472,24 +512,28 @@ def write_review_page(ctx: _Context, path: Path) -> None:
                    f"<td>{printed}</td><td><span class='pill {st}'>{e(m.status)}</span></td></tr>")
     out.append("</table></section>")
 
-    out.append("<section><h2>Extracted fields (open a row to see the source)</h2><table><tr><th>Field</th><th>Value</th>"
+    out.append("<section id='fields'><h2>Extracted fields (open a row to see the source)</h2><table><tr><th>Field</th><th>Value</th>"
                "<th>Unit / period</th><th>Source</th><th>Confidence</th><th>Status</th></tr>")
     for x in ctx.fields:
         c = x.citation
         src = "<span class='pill missing'>not in ingested documents</span>"
-        if c:
+        if x.status == "not-located":
+            src = f"<span class='pill critical'>locator failed</span> <span class='small'>{e(x.note)}</span>"
+        elif c and c.bbox:
             img = _crop(ctx.case.doc_paths[c.doc_id], c.page, c.bbox, c.column_x_range)
             src = (f"<details><summary>{e(c.doc_id)} p.{c.page}{(' · ' + e(c.row) + ' › ' + e(c.column)) if c.row else ''}</summary>"
                    f"<img alt='source excerpt' src='data:image/png;base64,{img}'></details>")
         val = "MISSING" if x.value is None else str(x.value)
         orig = f"<br><span class='small'>original {e(str(x.original_value))}</span>" if x.original_value is not None else ""
         tag = " <span class='pill critical'>TEST DATA</span>" if x.test_data else ""
+        tag += " <span class='pill critical'>SUSPECT</span>" if x.field_id in ctx.suspect else ""
+        pill = {"missing": "missing", "not-located": "critical", "override-uncited": "critical"}.get(x.status, "ok")
         out.append(f"<tr><td><b>{e(x.name)}</b>{tag}<br><span class='small mono'>{e(x.field_id)}</span></td>"
                    f"<td><b>{e(val)}</b>{orig}</td><td class='small'>{e(x.unit)} {e(x.period)}</td><td>{src}</td>"
-                   f"<td>{x.confidence:.2f}</td><td><span class='pill {'missing' if x.status == 'missing' else 'ok'}'>{e(x.status)}</span></td></tr>")
+                   f"<td>{x.confidence:.2f}</td><td><span class='pill {pill}'>{e(x.status)}</span></td></tr>")
     out.append("</table></section>")
 
-    out.append("<section><h2>Sources</h2><table><tr><th>ID</th><th>Document</th><th>Owner</th><th>Classification</th>"
+    out.append("<section id='sources'><h2>Sources</h2><table><tr><th>ID</th><th>Document</th><th>Owner</th><th>Classification</th>"
                "<th>Hierarchy</th><th>SHA-256</th><th>Ingested</th></tr>")
     for d in ctx.state["documents"]:
         out.append(f"<tr><td>{e(d['doc_id'])}</td><td>{e(d['doc_type'])}<br><span class='small'>{e(d['file_name'])}, {d['pages']} pages, "
@@ -498,7 +542,7 @@ def write_review_page(ctx: _Context, path: Path) -> None:
                    f"<td class='small'>{e(d['ingested_at'])}</td></tr>")
     out.append("</table></section>")
 
-    out.append("<section><h2>Audit trail (hash-chained)</h2><table><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th>"
+    out.append("<section id='audit'><h2>Audit trail (hash-chained)</h2><table><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th>"
                "<th>Version</th><th>Detail</th><th>Hash</th></tr>")
     for ev in ctx.audit:
         out.append(f"<tr><td>{ev['seq']}</td><td class='small'>{e(ev['ts'])}</td><td>{e(ev['actor'])}</td><td>{e(ev['action'])}</td>"

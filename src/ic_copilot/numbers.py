@@ -14,21 +14,35 @@ FOOTNOTE_MARKS = "*#^@"
 TWO_DP = Decimal("0.01")
 
 
-def parse_number(text: str) -> tuple[Decimal, str]:
-    """Parse a printed number such as '(3.20)*', '8,094.83*', '`665.00' or '20.40%'.
+_GROUPED = re.compile(
+    r"^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$"  # plain, international or Indian grouping
+)
 
-    Returns the value and any footnote markers found. Parentheses mean a negative value.
+
+def parse_number(text: str) -> tuple[Decimal, str]:
+    """Parse a printed number such as '(3.20)*', '8,094.83*', '`665.00', '-3.20' or '20.40%'.
+
+    Returns the value and any footnote markers. Parentheses mean a negative value and must balance.
+    The whole token is validated: '12,34', '(3.20' and 'NaN' are rejected.
     """
     raw = text
-    t = text.replace(RUPEE_GLYPH, "").replace("\u20b9", "").replace(",", "").strip()
+    t = text.replace(RUPEE_GLYPH, "").replace("\u20b9", "").strip()
     markers = "".join(ch for ch in t if ch in FOOTNOTE_MARKS)
-    t = t.strip(FOOTNOTE_MARKS + " ").rstrip(".;:").rstrip("%")
-    negative = t.startswith("(") and t.endswith(")")
-    t = t.strip("()")
-    try:
-        value = Decimal(t)
-    except InvalidOperation as exc:
-        raise ValueError(f"not a number: {raw!r}") from exc
+    t = t.strip(FOOTNOTE_MARKS + " ")
+    if t.endswith("%"):
+        t = t[:-1]
+    negative = False
+    if t.startswith("(") or t.endswith(")"):
+        if not (t.startswith("(") and t.endswith(")")):
+            raise ValueError(f"unbalanced parentheses: {raw!r}")
+        t, negative = t[1:-1].strip(), True
+    if t.startswith("-"):
+        if negative:
+            raise ValueError(f"double negative: {raw!r}")
+        t, negative = t[1:], True
+    if not _GROUPED.match(t):
+        raise ValueError(f"not a number: {raw!r}")
+    value = Decimal(t.replace(",", ""))
     return (-value if negative else value), markers
 
 
@@ -63,7 +77,7 @@ class CalcError(Exception):
     pass
 
 
-class DivisionByZero(CalcError):
+class DivisionByZero(CalcError, ArithmeticError):
     pass
 
 
@@ -148,7 +162,14 @@ def evaluate(expr: str, values: dict[str, Decimal]) -> tuple[Decimal, list[str]]
             v = v + rhs if op == "+" else v - rhs
         return v
 
-    result = add()
+    try:
+        result = add()
+    except (InvalidOperation, ArithmeticError) as exc:
+        if isinstance(exc, DivisionByZero):
+            raise
+        raise CalcError(f"arithmetic error in {expr!r}: {exc}") from exc
     if pos != len(tokens):
         raise CalcError(f"trailing tokens in {expr!r}")
+    if not result.is_finite():
+        raise CalcError(f"non-finite result in {expr!r}")
     return result, flags

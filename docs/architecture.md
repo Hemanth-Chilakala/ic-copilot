@@ -40,26 +40,39 @@ The language model never produces a number that reaches a calculation, and never
 
 From AU's brief: the RHP first; then official exchange, issuer or lead-manager filings; the anchor
 filing; the Investment Policy; approved public-data snapshots; and previous notes, which guide
-format and logic only. When two sources disagree, the system raises a conflict and records the
-reviewer's choice, reason, source and time. It never picks silently. `ingest.py` assigns the ranks;
-`engine.consistency_checks` already compares duplicate printings within one document.
+format and logic only.
+
+- **Built:** `ingest.py` records each document's hierarchy rank. `engine.consistency_checks` compares
+  the same fact printed in two places within one document (four checks on Tonbo) and raises a critical
+  exception when they differ. A reviewer correction records value, reason, reviewer, source and time.
+- **Planned:** cross-document conflicts resolved by rank, with the reviewer confirming the selected
+  source.
 
 ## Data handling
 
-- AU's internal files stay on an approved host with access by role and classification. The model
-  receives only the excerpts it needs, read-only.
-- Exports mask fields above the reader's classification.
-- Market data enters only as approved, timestamped snapshots; the retrieval time is shown next to
-  every changeable figure, and a snapshot older than the configured cutoff raises a stale-data
-  exception.
+- **Built:** checksums on every source; synthetic inputs labelled TEST DATA through every output;
+  confidentiality recorded per document; internal folders blocked by `.gitignore`.
+- **Planned:** AU's internal files on an approved host with access by role and classification; the
+  model receiving only the excerpts it needs, read-only; exports masking fields above the reader's
+  classification; market data only as approved, timestamped snapshots with a stale-data exception.
 - Out of scope: investment decisions, trading, return forecasts, live scraping.
+
+## Review integrity (built)
+
+- A correction needs a reason. It is accepted as `corrected` only if the revised value is found in the
+  field's own cell or on an evidence page the reviewer names; otherwise it is an `uncited override`,
+  and every calculation and policy check that depends on it is held for manual review.
+- Approval binds to the stored version: the content hash is logged, nothing is recalculated, and
+  approval is refused if any configuration or source file changed since the run.
+- The audit log is hash-chained; the case state records its head, so removing the last events is
+  detected as well as editing them.
 
 ## Evaluation plan (AU's acceptance targets)
 
 | Area | Weight | Target | Test |
 |---|---|---|---|
 | Extraction accuracy | 20% | at least 95% of mandatory fields | correct / all mandatory fields, before human edits; a missed field counts as wrong |
-| Numerical accuracy | 20% | 100% of formula-driven calculations | recalculate the exported workbook and compare with a frozen hand-built key (`scripts/verify_excel.py`) |
+| Numerical accuracy | 20% | 100% of formula-driven calculations | unit tests compare calculations with a frozen hand-built key; `scripts/verify_excel.py` recalculates the exported workbook in Excel or LibreOffice and compares every formula with the engine's unrounded result |
 | Source traceability | 15% | 100% of material facts | every material fact has a citation, and the cited page supports it |
 | Policy compliance | 15% | all applicable limits tested; breaches and uncertainty flagged | inputs below, at and above each threshold; a missing input; an outdated policy version |
 | Output completeness | 10% | at least 90% of standard note sections | count against AU's sample IC note |
