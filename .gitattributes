@@ -5,3 +5,5 @@
 *.xlsx binary
 *.docx binary
 *.pptx binary
+# sample outputs are committed byte for byte, so they match the hashes in approval_receipt.json
+docs/sample-output/** -text
