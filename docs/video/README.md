@@ -1,7 +1,7 @@
 # Video walkthrough
 
-A 3-minute narrated walkthrough of the idea and the proof of concept. The Google Drive link will be
-added here once uploaded.
+A 3-minute narrated walkthrough of the idea and the proof of concept:
+[watch on Google Drive](https://drive.google.com/file/d/1Du6w_btThrrZPk9BK9NAadyn1gKoeU9R/view?usp=sharing).
 
 - [Narration script with timings](script.md)
 

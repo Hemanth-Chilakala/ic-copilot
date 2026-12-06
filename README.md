@@ -19,7 +19,8 @@ system never makes or executes an investment decision.
 **Look first:** [sample outputs](docs/sample-output/README.md) ·
 [idea deck (PDF)](docs/idea-submission/IC-Copilot-AUreka-Idea-Submission.pdf) ·
 [written submission](docs/idea-submission/IC-Copilot-AUreka-Idea-Submission.md) ·
-[video walkthrough](docs/video/README.md) (link added on upload)
+[3-minute video walkthrough](https://drive.google.com/file/d/1Du6w_btThrrZPk9BK9NAadyn1gKoeU9R/view?usp=sharing)
+([script](docs/video/script.md))
 
 ## Two examples from the run
 
