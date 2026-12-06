@@ -4,9 +4,10 @@
 **Problem statement:** PS2, AI-Powered IPO Note and Investment Working Automation
 **Reference case:** Tonbo Imaging India Limited
 
-> **One-line pitch:** IC Copilot drafts the IPO Working, IC note, exception report and audit trail from
-> the offer documents, anchor data and Investment Policy. Every material fact cites its source page,
-> every calculated metric shows its formula and inputs, and a human approves every output.
+> **One-line pitch:** IC Copilot drafts the IPO Working, IC note, exception report and audit trail.
+> Every material fact cites its source page, every calculated metric shows its formula and inputs,
+> and a human approves every output. The demo runs on Tonbo's public advertisement; the prototype
+> adds the RHP, anchor and AU policy inputs.
 
 ---
 
@@ -61,10 +62,10 @@ swapped value are hypothetical test inputs, and the holding limit comes from AU'
   printed ₹10.95, so the conflict goes to the reviewer. With the correct value, the recomputation
   (8.88 × 3 + 12.70 × 2 + 13.63 × 1) ÷ 6 gives exactly 10.945. Rounding half-up matches the printed
   ₹10.95; half-even rounding would give ₹10.94, so the rounding rule is tested too.
-- **A loss in the latest quarter.** Restated EPS was positive in FY2024, FY2025 and FY2026, but the
-  quarter ended 30 June 2026 shows a loss of ₹3.20 per share (p. 5, not annualised). The profitability
-  check reads the three preceding years as the policy defines them, and the quarter's loss is raised
-  as a risk for the reviewer.
+- **A loss in the latest quarter.** The three-year profitability check uses positive FY2024–FY2026 EPS
+  as a proxy, pending restated profit after tax and AU's policy definition, so it reports conditional
+  rather than pass. The quarter ended 30 June 2026 shows EPS of −₹3.20 (p. 5, not annualised), which
+  the demo raises as a risk for the reviewer.
 
 ## 4. Features, mapped to AU's tasks
 
@@ -142,10 +143,14 @@ Numerical accuracy, traceability and policy compliance carry 50% of the score co
 
 ## 7. Feasibility: a solo build, 10–20 December
 
-- **12 Dec:** one valuation traced from an uploaded file to an Excel cell and a note sentence.
-- **15 Dec:** mandatory fields and the seven checks, with boundary tests.
-- **17 Dec:** all four outputs generated from one case version.
-- **20 Dec:** deployed build and an offline copy, rehearsed on a fresh case.
+The proof of concept in section 8 already runs the deterministic core. The prototype phase adds:
+
+- **12 Dec:** English and Hindi OCR for scanned pages, and one cited valuation from them.
+- **15 Dec:** RHP extraction, where a local model proposes fields and code accepts only cited spans;
+  policy boundary tests.
+- **17 Dec:** AU's templates and policy, an interactive review screen, and four versioned outputs.
+- **20 Dec:** deployed and offline builds, a fresh-case rehearsal and a timed comparison against
+  manual drafting.
 
 A second issuer is added only after the core works. If the model fails during a demo, the source
 viewer, the deterministic checks and manual entry with attribution still work.
@@ -158,7 +163,7 @@ The deterministic core already runs on Tonbo's public price-band advertisement:
 - 54 fields extracted, each cited to its page and bounding box; table values also to their row and
   column. The 7 mandatory fields the advertisement does not contain (anchor book, rating, restated
   profit after tax and others) are flagged and left blank.
-- 12 of 14 printed figures are reproduced exactly. The other two, the offer-for-sale amounts, carry a
+- 12 of 14 printed figures match at the printed precision. The other two, the offer-for-sale amounts, carry a
   footnote about the ₹65 employee discount; the engine raises them as exceptions instead of accepting
   a number it cannot reproduce.
 - Risks are raised from the data: a loss in the June 2026 quarter and negative operating cash flow

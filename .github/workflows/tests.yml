@@ -14,12 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - name: Install
         run: |
           python -m pip install -r requirements.txt
@@ -31,4 +32,5 @@ jobs:
       - name: Demo run and audit check
         run: |
           python scripts/run_demo.py --out out
+          python scripts/run_demo.py --out out --force
           python -m ic_copilot verify-audit --out out/tonbo_swapped

@@ -61,6 +61,8 @@ class AuditLog:
             return False, "audit log is empty"
         prev = GENESIS
         for n, event in enumerate(events, start=1):
+            if not isinstance(event, dict):
+                return False, f"event {n}: not a JSON object"
             if event.get("seq") != n:
                 return False, f"event {n}: sequence number is {event.get('seq')}"
             if event.get("prev_hash") != prev:

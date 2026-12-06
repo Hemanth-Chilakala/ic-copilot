@@ -34,25 +34,38 @@ def _doubtful(f: Field) -> str | None:
 
 
 _GUARD = re.compile(r"^\s*([a-z0-9_]+)\s*(>=|<=|>|<|==)\s*(-?\d+(?:\.\d+)?)\s*$")
+_INT_GUARD = re.compile(r"^\s*([a-z0-9_]+)\s+is\s+integer\s*$")
 
 
 def _guard_failures(guards: list[str], values: dict[str, Decimal]) -> list[str]:
     failed = []
     for g in guards:
+        mi = _INT_GUARD.match(g)
+        if mi:
+            v = values.get(mi.group(1))
+            if v is None or not v.is_finite() or v != v.to_integral_value():
+                failed.append(f"guard failed: {g} (value {v})")
+            continue
         m = _GUARD.match(g)
         if not m:
             raise ValueError(f"bad guard {g!r}")
         name, op, num = m.group(1), m.group(2), Decimal(m.group(3))
         v = values.get(name)
-        ok = v is not None and {">": v > num, ">=": v >= num, "<": v < num, "<=": v <= num, "==": v == num}[op]
+        ok = v is not None and v.is_finite() and {">": v > num, ">=": v >= num, "<": v < num, "<=": v <= num, "==": v == num}[op]
         if not ok:
             failed.append(f"guard failed: {g} (value {v})")
     return failed
 
 
 # ---------------------------------------------------------------- calculations
+def conflicted_fields(spec: dict, fields: list[Field]) -> set[str]:
+    """Field IDs that disagree with another printing of the same fact."""
+    return {r for e in consistency_checks(spec, fields) for r in e.refs}
+
+
 def compute_metrics(spec: dict, fields: list[Field], inputs: dict[str, dict]) -> list[Metric]:
     values = _numeric(fields, inputs)
+    conflicted = conflicted_fields(spec, fields)
     by_id = {f.field_id: f for f in fields}
     metric_by_id: dict[str, Metric] = {}
     metrics: list[Metric] = []
@@ -92,6 +105,7 @@ def compute_metrics(spec: dict, fields: list[Field], inputs: dict[str, dict]) ->
             continue
         flags += eval_flags
         doubtful = [d for n in names if n in by_id and (d := _doubtful(by_id[n]))]
+        doubtful += [f"{n} conflicts with another printing" for n in names if n in conflicted]
         doubtful += [f"{n} is {metric_by_id[n].status}" for n in names
                      if n in metric_by_id and metric_by_id[n].status not in ("ok", "mismatch")]
         flags += [f"depends on unverified input: {d}" for d in doubtful]
@@ -187,6 +201,7 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
             actual = f"{fmt(m.result, r.get('places', 2))} {r.get('unit', '')}".strip()
             if r.get("show_unrounded"):
                 actual += f" (unrounded {fmt_unrounded(m.result, 10)})"
+            base["uses_test_data"] = base["uses_test_data"] or m.uses_test_data
             res = PolicyResult(actual=actual, status="PASS" if ok else "FAIL", **base)
             if r.get("limit"):
                 res.utilisation = f"{fmt(m.result / threshold * 100, 1)}%"
@@ -206,6 +221,7 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
                 continue
             doubt = [d for v in vals if (d := _doubtful(v))]
             actual = ", ".join(f"{v.period} {fmt(v.value)}" for v in vals)
+            base["uses_test_data"] = base["uses_test_data"] or any(v.test_data for v in vals)
             if doubt:
                 results.append(PolicyResult(actual=actual, status="MANUAL_REVIEW",
                                             note="unverified input: " + "; ".join(doubt), **base))
@@ -215,7 +231,12 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
                                         note=("Evaluates PASS" if ok else "Evaluates FAIL") + ". " + r["note"], **base))
         elif kind == "post_acquisition":
             m = mvals.get(r["metric"])
-            trig = f"trigger {fmt(m.result)} if acquired at the cap" if m and m.result is not None else ""
+            base["uses_test_data"] = base["uses_test_data"] or bool(m and m.uses_test_data)
+            if m is None or m.result is None or m.status != "ok":
+                why = "calculation unavailable" if m is None or m.result is None else f"calculation is {m.status}"
+                results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW", note=why, **base))
+                continue
+            trig = f"trigger {fmt(m.result)} if acquired at the cap"
             results.append(PolicyResult(actual=trig, status="CONDITIONAL", note=r["note"], **base))
         else:
             raise ValueError(f"unknown rule kind {kind}")
@@ -290,19 +311,27 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
 
     items += consistency
 
+    def cite(f: Field) -> str:
+        return f.citation.short() if f.citation else "uncited"
+
     q = by_field.get("eps_diluted_q1fy27")
     if q and isinstance(q.value, Decimal) and q.value < 0:
         items.append(ExceptionItem("", "risk flag", "major", "Loss in the latest reported quarter",
                                    f"Diluted EPS for the three months ended 30 June 2026 is {q.value} "
-                                   f"(not annualised, {q.citation.short()}). The three-year profitability check "
-                                   "uses fiscal years, so this does not fail it, but the reviewer should weigh it.",
-                                   [q.field_id]))
-    cfo = by_field.get("cfo_fy2026")
+                                   f"(not annualised, {cite(q)}). The three-year profitability check uses fiscal "
+                                   "years, so this does not fail it, but the reviewer should weigh it.",
+                                   [q.field_id], test_data=q.test_data))
+    cfo, pbt = by_field.get("cfo_fy2026"), by_field.get("pbt_fy2026")
     if cfo and isinstance(cfo.value, Decimal) and cfo.value < 0:
+        profit = ""
+        if pbt and isinstance(pbt.value, Decimal):
+            profit = (f" while profit before tax is {'positive' if pbt.value > 0 else 'not positive'} "
+                      f"({pbt.value}, {cite(pbt)})")
         items.append(ExceptionItem("", "risk flag", "major", "Negative operating cash flow",
                                    f"Net cash flow from operating activities is {cfo.value} in FY2026 "
-                                   f"({cfo.citation.short()}) while profit before tax is positive; the advertisement "
-                                   "lists negative operating cash flow as risk factor 11.", [cfo.field_id]))
+                                   f"({cite(cfo)}){profit}; the advertisement lists negative operating cash flow as "
+                                   "risk factor 11.", [cfo.field_id] + ([pbt.field_id] if pbt else []),
+                                   test_data=cfo.test_data or bool(pbt and pbt.test_data)))
 
     rf = lists.get("risk_factors")
     if rf:

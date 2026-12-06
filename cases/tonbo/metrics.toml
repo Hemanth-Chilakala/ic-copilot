@@ -167,7 +167,8 @@ id = "bank_holding_pct"
 name = "Bank holding after allotment, % of post-offer equity"
 expr = "({existing_holding_shares} + {proposed_allotment_shares}) / {post_offer_shares} * 100"
 unit = "%"
-guards = ["post_offer_shares > 0", "existing_holding_shares >= 0", "proposed_allotment_shares >= 0"]
+guards = ["post_offer_shares > 0", "existing_holding_shares >= 0", "proposed_allotment_shares >= 0",
+          "post_offer_shares is integer", "existing_holding_shares is integer", "proposed_allotment_shares is integer"]
 
 [[metric]]
 id = "proposed_investment_cr"

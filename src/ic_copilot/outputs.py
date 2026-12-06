@@ -79,7 +79,17 @@ class _Context:
 
     def mv(self, metric_id: str, places: int = 2) -> str:
         x = self.m.get(metric_id)
-        return fmt(x.result, places) if x and x.result is not None else "n/a"
+        if not x or x.result is None:
+            return "n/a"
+        tag = "" if x.status in ("ok", "mismatch") else f" ({x.status.upper()}, see exceptions)"
+        return fmt(x.result, places) + tag
+
+    def reproduces(self, *metric_ids: str) -> bool:
+        return all(self.m.get(i) is not None and self.m[i].matches_printed for i in metric_ids)
+
+    def num(self, field_id: str):
+        x = self.f.get(field_id)
+        return x.value if x is not None and isinstance(x.value, Decimal) else None
 
     def banner(self) -> str:
         parts = [f"DRAFT FOR REVIEW - version {self.version} - {self.entry['approval']['status']}",
@@ -180,7 +190,8 @@ def write_workbook(ctx: _Context, path: Path) -> None:
     for n, m in enumerate(ctx.result["metrics"], start=2):
         refs[m.metric_id] = f"Calculations!$D${n}"
     for n, m in enumerate(ctx.result["metrics"], start=2):
-        formula = _excel_formula(m.expr, refs) if m.status != "missing-input" else "n/a"
+        # A formula is written only where the engine produced a result; rejected calculations show n/a.
+        formula = _excel_formula(m.expr, refs) if m.result is not None else "n/a"
         inputs = "; ".join(f"{i}={_input_text(ctx, i)}" for i in m.inputs)
         calc.append([m.metric_id, m.name, m.formula, formula,
                      fmt_unrounded(m.result, 12) if m.result is not None else "n/a", m.unit,
@@ -280,7 +291,7 @@ def write_note(ctx: _Context, path: Path) -> None:
     br.font.color.rgb = RGBColor(0xB4, 0x23, 0x23)
     doc.add_heading(f"Investment Committee note (draft): {ctx.state['issuer']} IPO", level=0)
     leg = doc.add_paragraph()
-    leg.add_run("Every paragraph is labelled: Extracted fact (with source and page), System calculation "
+    leg.add_run("Every body paragraph is labelled: Extracted fact (with source and page), System calculation "
                 "(deterministic Python; the formula is in the IPO Working), Template narrative (generated only "
                 "from verified records), Not available (the ingested documents do not contain it) or For the "
                 "reviewer. Sources: ").italic = True
@@ -346,9 +357,19 @@ def write_note(ctx: _Context, path: Path) -> None:
         rows.append([label, ctx.v(rev), ctx.v(pbt), ctx.v(cfo)])
     _table(doc, ["Period", "Revenue from operations (Rs million) [D2 p.1]", "Profit before tax [D2 p.3]",
                  "Net cash from operations [D2 p.3]"], rows)
-    _p(doc, "calc", f"Revenue changed {ctx.mv('revenue_growth_fy2025')}% in FY2025 and {ctx.mv('revenue_growth_fy2026')}% "
-                    "in FY2026; both reproduce the percentages printed on p. 1. Operating cash flow was negative in "
-                    "FY2025, FY2026 and the latest quarter while profit before tax was positive in the fiscal years.")
+    match = ("both reproduce the percentages printed on p. 1" if ctx.reproduces("revenue_growth_fy2025",
+                                                                                "revenue_growth_fy2026")
+             else "these do NOT both reproduce the percentages printed on p. 1; see the exception report")
+    _p(doc, "calc", f"Revenue changed {ctx.mv('revenue_growth_fy2025')}% in FY2025 and "
+                    f"{ctx.mv('revenue_growth_fy2026')}% in FY2026; {match}.")
+    periods = (("FY2024", "cfo_fy2024", "pbt_fy2024"), ("FY2025", "cfo_fy2025", "pbt_fy2025"),
+               ("FY2026", "cfo_fy2026", "pbt_fy2026"), ("the latest quarter", "cfo_q1fy27", "pbt_q1fy27"))
+    neg_cfo = [p for p, c, _ in periods if ctx.num(c) is not None and ctx.num(c) < 0]
+    gap = [p for p, c, b in periods if ctx.num(c) is not None and ctx.num(b) is not None
+           and ctx.num(c) < 0 < ctx.num(b)]
+    if neg_cfo:
+        _p(doc, "calc", "Operating cash flow was negative in " + ", ".join(neg_cfo)
+           + (" while profit before tax was positive in " + ", ".join(gap) if gap else "") + ".")
     _p(doc, "fact", "The p. 3 cash-flow table does not state its unit, so its figures are shown as printed and no "
                     "margin is computed against revenue.")
     _p(doc, "na", "EBITDA, leverage, borrowings and restated profit after tax need the RHP's restated financial "
@@ -486,9 +507,11 @@ def write_review_page(ctx: _Context, path: Path) -> None:
            "<div class='kpis'>" + "".join(f"<div class='kpi'><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in kpis) + "</div>"]
 
     out.append("<section id='exceptions'><h2>Exceptions</h2><table><tr><th>ID</th><th>Severity</th><th>Type</th><th>Subject</th><th>Detail</th></tr>")
+    test_badge = " <span class='pill critical'>TEST DATA</span>"
     for x in ctx.result["exceptions"]:
+        badge = test_badge if x.test_data else ""
         out.append(f"<tr><td>{x.exc_id}</td><td><span class='pill {x.severity}'>{x.severity}</span></td><td>{e(x.kind)}</td>"
-                   f"<td>{e(x.subject)}{' <span class=\"pill critical\">TEST DATA</span>' if x.test_data else ''}</td><td>{e(x.detail)}</td></tr>")
+                   f"<td>{e(x.subject)}{badge}</td><td>{e(x.detail)}</td></tr>")
     out.append("</table></section>")
 
     out.append(f"<section id='policy'><h2>Policy checks  ·  {e(ctx.state['policy_version'])}</h2><table><tr><th>Rule</th><th>Check</th>"

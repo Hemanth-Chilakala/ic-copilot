@@ -61,8 +61,14 @@ def main(argv: list[str]) -> int:
     ws = load_workbook(path)["Calculations"]
     checked = failed = 0
     for r in ws.iter_rows(min_row=2):
-        mid, engine = r[0].value, r[4].value
-        if not mid or engine in (None, "n/a"):
+        mid, engine, cell = r[0].value, r[4].value, r[3].value
+        if not mid:
+            continue
+        if engine in (None, "n/a"):
+            if isinstance(cell, str) and cell.startswith("="):
+                failed += 1
+                checked += 1
+                print(f"MISMATCH {mid}: the engine rejected this calculation but the sheet still has a formula")
             continue
         sheet_value = values.get(mid)
         checked += 1

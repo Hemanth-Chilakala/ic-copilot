@@ -47,10 +47,12 @@ assumed the result is CONDITIONAL and the automated conclusion stays blocked. Li
 in AU's private files go to manual review.
 
 Reviewer safeguards: a correction needs a reason and is accepted as `corrected` only if the revised
-value is found in the source; otherwise it is an `uncited override` and every calculation and check
-that uses it is held for review. Approval binds to the stored version (its content hash is logged) and
-is refused if the configuration or source files changed since the run. A case folder cannot be
-silently overwritten.
+value is found in the source (for a table field, in its own cell; for a text field, exactly once on a
+named page); otherwise it is an `uncited override`, its old citation moves to history, and every
+calculation and check that uses it is held for review. Approval binds to the stored version: it logs
+the content hash and the hash of every reviewed file, and is refused if a generated file, a
+configuration file or the source changed since the run, or if the audit chain does not match the case
+state. A run never deletes a folder that is not a previous case.
 
 ## How it works
 
@@ -84,7 +86,7 @@ pip install -r requirements.txt
 pip install -e .
 
 python scripts/fetch_sources.py      # downloads the advertisement and checks its SHA-256
-python scripts/run_demo.py           # all three cases, outputs under out/
+python scripts/run_demo.py           # all three cases, outputs under out/ (add --force to rerun)
 python -m unittest discover -s tests -v
 ```
 
@@ -124,7 +126,7 @@ ic-copilot/
 │   └── scenarios.toml   # labelled test scenarios
 ├── policy/representative_policy.toml   # 11 rules; representative, not AU's policy
 ├── data/public/SOURCES.md              # where the source comes from (the PDF itself is fetched)
-├── tests/               # 28 tests and a hand-typed answer key
+├── tests/               # 34 tests and a hand-typed answer key
 ├── scripts/             # fetch_sources.py, run_demo.py, verify_excel.py
 └── docs/                # architecture, idea submission, sample outputs, video
 ```
@@ -133,7 +135,7 @@ ic-copilot/
 
 | Check | How | Result |
 |---|---|---|
-| Tests | `python -m unittest discover -s tests -v`, also run by GitHub Actions on Ubuntu and Windows | 28 tests pass |
+| Tests | `python -m unittest discover -s tests -v`, also run by GitHub Actions on Ubuntu and Windows with Python 3.11 and 3.13 | 34 tests pass |
 | Extraction | `tests/answer_key.toml`, typed by hand from the advertisement, compared field by field | 50 numeric fields and 3 dates match |
 | Calculations | hand-worked values in the answer key | 21 of 21 match after rounding |
 | Workbook formulas | `python scripts/verify_excel.py <workbook>` recalculates in Microsoft Excel (needs `pywin32`) or LibreOffice (`soffice` on PATH) and compares with the engine's unrounded results | 26 of 26 equal, in each of the four sample workbooks |
@@ -141,6 +143,10 @@ ic-copilot/
 
 Not yet tested: scanned pages (no OCR), the RHP, AU's policy extract and templates, Mainboard versus
 SME template switching, and drafting time against a manual baseline.
+
+Known limitations: table locators check the row label and the column's position but not the column
+header text, so a re-laid-out table needs its locator updated. Risk-factor items 12 to 16, 18 and 19
+are printed without the heading pattern the extractor uses and are listed for a manual read.
 
 ## Security and privacy
 

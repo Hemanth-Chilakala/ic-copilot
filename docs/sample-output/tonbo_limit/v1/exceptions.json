@@ -189,9 +189,10 @@
    "kind": "risk flag",
    "severity": "major",
    "subject": "Negative operating cash flow",
-   "detail": "Net cash flow from operating activities is -632.16 in FY2026 (D2 p. 3, Risk factor 11: cash flow summary > Net cash flow from operating activities > Fiscal 2026) while profit before tax is positive; the advertisement lists negative operating cash flow as risk factor 11.",
+   "detail": "Net cash flow from operating activities is -632.16 in FY2026 (D2 p. 3, Risk factor 11: cash flow summary > Net cash flow from operating activities > Fiscal 2026) while profit before tax is positive (699.59, D2 p. 3, Risk factor 11: cash flow summary > Net Profit before tax > Fiscal 2026); the advertisement lists negative operating cash flow as risk factor 11.",
    "refs": [
-    "cfo_fy2026"
+    "cfo_fy2026",
+    "pbt_fy2026"
    ],
    "status": "open",
    "resolution": "",
@@ -232,7 +233,7 @@
    "kind": "incomplete extraction",
    "severity": "minor",
    "subject": "Risk factor headings",
-   "detail": "Extracted 12 of 17 headings; numbers 12, 13, 14, 15, 16 were not found in the expected layout and need a manual read.",
+   "detail": "Extracted 12 of 19 headings; numbers 12, 13, 14, 15, 16, 18, 19 were not found in the expected layout and need a manual read.",
    "refs": [
     "risk_factors"
    ],

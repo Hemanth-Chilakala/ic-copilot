@@ -26,11 +26,17 @@ def parse_number(text: str) -> tuple[Decimal, str]:
     The whole token is validated: '12,34', '(3.20' and 'NaN' are rejected.
     """
     raw = text
-    t = text.replace(RUPEE_GLYPH, "").replace("\u20b9", "").strip()
-    markers = "".join(ch for ch in t if ch in FOOTNOTE_MARKS)
-    t = t.strip(FOOTNOTE_MARKS + " ")
+    t = text.strip()
+    if t[:1] in (RUPEE_GLYPH, "\u20b9"):  # one currency sign, only as a prefix
+        t = t[1:]
+    markers = ""
+    while t and t[-1] in FOOTNOTE_MARKS:  # footnote markers only as a suffix
+        markers = t[-1] + markers
+        t = t[:-1]
     if t.endswith("%"):
         t = t[:-1]
+    if t != t.strip():
+        raise ValueError(f"unexpected whitespace in number: {raw!r}")
     negative = False
     if t.startswith("(") or t.endswith(")"):
         if not (t.startswith("(") and t.endswith(")")):

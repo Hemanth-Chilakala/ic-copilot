@@ -1,6 +1,6 @@
 """Run the three demo cases end to end.
 
-  python scripts/run_demo.py [--out out]
+  python scripts/run_demo.py [--out out] [--force]
 
 1. baseline          - the Tonbo case as extracted from the public price-band advertisement
 2. swapped_eps       - a labelled extraction error, caught, corrected by a reviewer (version 2), approved
@@ -27,13 +27,15 @@ POLICY = ROOT / "policy" / "representative_policy.toml"
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "out")
-    out = ap.parse_args().out
+    ap.add_argument("--force", action="store_true", help="replace case folders left by an earlier demo run")
+    args = ap.parse_args()
+    out, force = args.out, args.force
 
     print("== 1. baseline ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo", force=True)))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo", force=force)))
 
     print("\n== 2. swapped EPS (test data) ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_swapped", scenario="swapped_eps", force=True)))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_swapped", scenario="swapped_eps", force=force)))
     os.environ["IC_COPILOT_NOW"] = "2026-12-06T10:05:00+05:30"
     print(_summary(pipeline.correct(out / "tonbo_swapped", "eps_diluted_fy2024", "13.63",
                                     "62.61 sits in the Basic EPS column", "DCM reviewer (demo)")))
@@ -44,7 +46,7 @@ def main() -> int:
 
     os.environ["IC_COPILOT_NOW"] = "2026-12-06T10:00:00+05:30"
     print("\n== 3. holding at the 1% limit (test data) ==")
-    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_limit", scenario="holding_at_limit", force=True)))
+    print(_summary(pipeline.run(CASE, POLICY, out / "tonbo_limit", scenario="holding_at_limit", force=force)))
     print(f"\nOutputs written under {out}")
     return 0 if ok else 1
 

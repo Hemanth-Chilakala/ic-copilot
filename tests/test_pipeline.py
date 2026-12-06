@@ -56,7 +56,7 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(parse_number("1,23,45,678"), (Decimal("12345678"), ""))
 
     def test_malformed_numbers_are_rejected(self):
-        for bad in ("12,34", "(3.20", "3.20)", "NaN", "1e5", "--3", "", "12.3.4"):
+        for bad in ("12,34", "(3.20", "3.20)", "NaN", "1e5", "--3", "", "12.3.4", "1\u20b92", "12\n%", "*12"):
             with self.assertRaises(ValueError, msg=bad):
                 parse_number(bad)
 
@@ -143,7 +143,7 @@ class BaselineTests(unittest.TestCase):
         self.assertIn(("risk flag", "Loss in the latest reported quarter"), kinds)
         self.assertIn(("risk flag", "Negative operating cash flow"), kinds)
         gap = by(self.exceptions, "subject", "Risk factor headings")
-        self.assertIn("of 17 headings", gap["detail"])
+        self.assertIn("of 19 headings", gap["detail"])
 
     def test_no_conflicts_between_duplicate_printings(self):
         self.assertFalse(any(e["kind"] == "conflicting value" for e in self.exceptions))
@@ -248,10 +248,81 @@ class ReviewerSafeguardTests(unittest.TestCase):
         v2 = latest(pipeline.correct(out, "price_cap", "701", "typo check", "reviewer"))
         f = by(v2["fields"], "field_id", "price_cap")
         self.assertEqual(f["status"], "override-uncited")
+        self.assertIsNone(f["citation"])                       # the old citation no longer supports the value
         self.assertEqual(f["original_citation"]["page"], 1)
         self.assertTrue(any(e["kind"] == "uncited override" for e in v2["exceptions"]))
         self.assertEqual(by(v2["metrics"], "metric_id", "pe_diluted_cap")["status"], "provisional")
-        self.assertEqual(by(v2["policy"], "rule_id", "P6")["status"], "MANUAL_REVIEW")
+        for rid in ("P6", "P7"):
+            self.assertEqual(by(v2["policy"], "rule_id", rid)["status"], "MANUAL_REVIEW", rid)
+
+    def test_evidence_page_must_hold_the_exact_value(self):
+        out = self.tmp / "evid"
+        pipeline.run(CASE, POLICY, out, scenario="swapped_eps")
+        with self.assertRaises(ValueError):    # table cell: evidence elsewhere on the page is not accepted
+            pipeline.correct(out, "eps_diluted_fy2024", "62.61", "basic value", "reviewer", "D2", 5)
+        with self.assertRaises(ValueError):    # page out of range
+            pipeline.correct(out, "ronw_wavg", "20.41", "x", "reviewer", "D2", -1)
+        v = latest(pipeline.correct(out, "ronw_wavg", "632.16", "sign test", "reviewer", "D2", 3))
+        self.assertEqual(by(v["fields"], "field_id", "ronw_wavg")["status"], "override-uncited")  # p. 3 prints (632.16)
+
+    def test_approval_refused_when_a_generated_file_changed(self):
+        out = self.tmp / "edit"
+        pipeline.run(CASE, POLICY, out)
+        report = out / "v1" / "exception_report.md"
+        report.write_text(report.read_text(encoding="utf-8") + "\nedited by hand\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            pipeline.approve(out, "reviewer")
+
+    def test_changes_refused_on_a_broken_audit_log(self):
+        out = self.tmp / "trunc"
+        pipeline.run(CASE, POLICY, out)
+        log = out / "audit_log.jsonl"
+        log.write_text("\n".join(log.read_text(encoding="utf-8").splitlines()[:-1]) + "\n", encoding="utf-8")
+        self.assertFalse(pipeline.verify(out)[0])
+        with self.assertRaises(ValueError):
+            pipeline.approve(out, "reviewer")
+        (out / "state.json").unlink()
+        self.assertFalse(pipeline.verify(out)[0])          # no state, no trusted head
+        log.write_text("null\n", encoding="utf-8")
+        self.assertFalse(AuditLog(log).verify()[0])
+
+    def test_run_never_deletes_a_folder_that_is_not_a_case(self):
+        other = self.tmp / "notes"
+        other.mkdir()
+        (other / "keep.txt").write_text("mine", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            pipeline.run(CASE, POLICY, other, force=True)
+        self.assertTrue((other / "keep.txt").exists())
+
+    def test_fractional_or_nan_holdings_are_rejected(self):
+        case = pipeline.Case(CASE, POLICY)
+        fields = extract_fields(case.field_spec, case.doc_paths)
+        inputs = case.inputs_for(None)
+        inputs["proposed_allotment_shares"]["value"] = "572820.5"
+        m = next(x for x in engine.compute_metrics(case.metric_spec, fields, inputs) if x.metric_id == "bank_holding_pct")
+        self.assertEqual(m.status, "error")
+        case.case["inputs"]["proposed_allotment_shares"]["value"] = "NaN"
+        with self.assertRaises(ValueError):
+            case.inputs_for(None)
+
+    def test_rejected_calculation_has_no_live_formula(self):
+        out = self.tmp / "nf"
+        case = pipeline.Case(CASE, POLICY)
+        fields = extract_fields(case.field_spec, case.doc_paths)
+        inputs = case.inputs_for(None)
+        inputs["existing_holding_shares"]["value"] = "-600000"
+        result = pipeline.analyse(case, fields, inputs, {})
+        from ic_copilot import outputs as out_mod
+        state = {"issuer": "x", "case_id": "x", "issue_type": "Mainboard", "appraisal_cutoff": "", "scenario": None,
+                 "policy_version": "v", "policy_representative": True, "documents": [], "versions": []}
+        entry = {"version": 1, "created_at": "", "created_by": "", "change_note": "", "inputs": inputs,
+                 "approval": {"status": "awaiting approval"}, "conclusion": result["conclusion"], "exceptions": []}
+        state["versions"].append(entry)
+        out.mkdir()
+        out_mod.write_workbook(out_mod._Context(case, state, entry, result, fields, {}, []), out / "w.xlsx")
+        ws = load_workbook(out / "w.xlsx")["Calculations"]
+        row = next(r for r in ws.iter_rows(min_row=2) if r[0].value == "bank_holding_pct")
+        self.assertEqual(row[3].value, "n/a")
 
     def test_correction_needs_a_reason_and_a_typed_value(self):
         out = self.tmp / "typed"

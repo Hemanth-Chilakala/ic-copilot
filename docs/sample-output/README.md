@@ -15,7 +15,7 @@ Each version folder holds the four outputs AU's brief asks for, plus two extras:
 | File | Output |
 |---|---|
 | `IPO_Working.xlsx` | IPO Working: sources, cited fields, inputs, live-formula calculations, policy tests, exceptions, audit |
-| `IC_Note_draft.docx` | IC note draft: ten sections, every paragraph labelled; recommendation fields left blank |
+| `IC_Note_draft.docx` | IC note draft: ten sections, every body paragraph labelled (the legend and footer are not); recommendation fields left blank |
 | `exception_report.md` | Exception report (also `exceptions.json`) |
 | `audit_trail.md` | Audit trail with hash-chain check; the raw log is `../audit_log.jsonl` |
 | `review.html` | Reviewer page. Download it and open it in a browser; expand a field to see its highlighted source excerpt |

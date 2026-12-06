@@ -485,4 +485,4 @@ name = "Risk factor headings"
 doc_id = "D2"
 pages = [1, 2, 3, 4, 5]
 pattern = '^(\d{1,2})\. ([^:]{3,90}):'
-expected_count = 17   # the advertisement numbers its risk factors 1 to 17
+expected_count = 19   # the advertisement numbers its risk items 1 to 19; some wrap without a colon
