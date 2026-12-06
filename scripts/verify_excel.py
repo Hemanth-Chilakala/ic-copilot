@@ -3,7 +3,8 @@
 Usage:  python scripts/verify_excel.py out/tonbo/v1/IPO_Working.xlsx
 
 Uses Microsoft Excel through COM on Windows, or LibreOffice (soffice) in headless mode elsewhere.
-Exits 0 only if every live formula's result equals the engine's unrounded result (to 1e-9).
+Exits 0 only if every row the engine computed holds a live formula whose result equals the engine's
+unrounded result (to 1e-9), and no row the engine rejected holds a formula.
 """
 from __future__ import annotations
 
@@ -70,8 +71,12 @@ def main(argv: list[str]) -> int:
                 checked += 1
                 print(f"MISMATCH {mid}: the engine rejected this calculation but the sheet still has a formula")
             continue
-        sheet_value = values.get(mid)
         checked += 1
+        if not (isinstance(cell, str) and cell.startswith("=")):
+            failed += 1
+            print(f"MISMATCH {mid}: the engine computed this row but the sheet holds a fixed value, not a formula")
+            continue
+        sheet_value = values.get(mid)
         ok = sheet_value is not None and abs(Decimal(str(sheet_value)) - Decimal(engine)) <= Decimal("1e-9") * max(
             Decimal(1), abs(Decimal(engine)))
         if not ok:

@@ -37,7 +37,7 @@ Both display as 1.00%. The holdings are synthetic test inputs.
 
 | Case | Result |
 |---|---|
-| Baseline | 54 fields extracted with citations. 7 mandatory fields the advertisement does not contain (anchor book, rating, restated profit after tax and others) are left blank and flagged. 12 of 14 printed figures are reproduced exactly; the 2 that are not (offer-for-sale amounts) carry a footnote about the Rs 65 employee discount and are raised as exceptions. Risks flagged: a loss in the latest quarter and negative operating cash flow. |
+| Baseline | 54 fields extracted with citations. 7 required inputs (anchor book, rating, restated profit after tax, free float and others) are flagged and left blank in this run. 12 of 14 printed figures match at printed precision; the 2 that are not (offer-for-sale amounts) carry a footnote about the Rs 65 employee discount and are raised as exceptions. Risks flagged: a loss in the latest quarter and negative operating cash flow. |
 | Swapped EPS (test data) | Caught by cell placement and by the weighted-average check. A reviewer corrects it with a reason; the value is re-found in its cell, version 2 is generated, version 1 is kept, and the audit log records the change with its source page. |
 | Holding at the limit (test data) | 572,821 shares fails P5; the breach is marked TEST DATA. |
 
@@ -47,12 +47,19 @@ assumed the result is CONDITIONAL and the automated conclusion stays blocked. Li
 in AU's private files go to manual review.
 
 Reviewer safeguards: a correction needs a reason and is accepted as `corrected` only if the revised
-value is found in the source (for a table field, in its own cell; for a text field, exactly once on a
-named page); otherwise it is an `uncited override`, its old citation moves to history, and every
-calculation and check that uses it is held for review. Approval binds to the stored version: it logs
-the content hash and the hash of every reviewed file, and is refused if a generated file, a
-configuration file or the source changed since the run, or if the audit chain does not match the case
-state. A run never deletes a folder that is not a previous case.
+value is printed at the field's own source location (its table cell, or its labelled text line). The
+same number printed elsewhere is not evidence. Otherwise it is an `uncited override`: its old citation
+moves to history, and every calculation, printed-figure comparison and policy check that uses it is held
+for review. Risk text is generated only from cited, verified values.
+
+Approval binds to the stored version and to the exact bytes the reviewer saw. Each version's file
+hashes are recorded in the audit chain when it is published; approval checks the files against them,
+rewrites nothing, and adds an audit event plus `approval_receipt.json`. It is refused if a generated
+file, a configuration file or the source changed since the run, or if the audit chain does not match
+the case state. Audit events and the case state are committed together: a failure rolls both back.
+One command at a time can change a case. Sources are read once, so extraction, evidence checks and
+previews use the same bytes as the recorded checksum. `--force` replaces a prior run only if it is an
+intact case holding nothing but generated files, and only after the new run is complete.
 
 ## How it works
 
@@ -65,6 +72,7 @@ state. A run never deletes a folder that is not a previous case.
                                               missing      clauses                review page (.html)
                                                   │
                      reviewer: correct with a reason ─► new version, original kept, approval reset
+                     reviewer: approve ─► receipt + audit event; reviewed files unchanged
 ```
 
 | Label in the outputs | Produced by | Rule |
@@ -101,7 +109,8 @@ python -m ic_copilot verify-audit --out out/swap
 ```
 
 Each version folder (`out/<case>/v<N>/`) holds `IPO_Working.xlsx`, `IC_Note_draft.docx`,
-`exception_report.md`, `audit_trail.md`, `exceptions.json` and `review.html`. Open `review.html` in a
+`exception_report.md`, `audit_trail.md`, `exceptions.json` and `review.html`, plus
+`approval_receipt.json` once approved. Open `review.html` in a
 browser and expand a field to see its highlighted source excerpt. The workbook is a protected,
 versioned snapshot: its calculations are live formulas, but policy results do not update if a cell is
 edited. Set `IC_COPILOT_NOW` to an ISO timestamp for reproducible outputs.
@@ -115,7 +124,7 @@ ic-copilot/
 │   ├── extract.py       # layout locators -> values with page and bbox (tables: row and column)
 │   ├── numbers.py       # strict printed-number parsing, rounding, a Decimal expression evaluator
 │   ├── engine.py        # calculations, guards, duplicate-printing checks, policy rules, exceptions
-│   ├── pipeline.py      # runs, evidence-checked corrections, approvals, versioning, config pinning
+│   ├── pipeline.py      # runs, source-checked corrections, approval receipts, versioning, rollback
 │   ├── outputs.py       # Excel working, Word note, exception report, audit trail, HTML review page
 │   ├── audit.py         # append-only, hash-chained audit log with a recorded head
 │   └── cli.py           # command-line interface
@@ -126,7 +135,7 @@ ic-copilot/
 │   └── scenarios.toml   # labelled test scenarios
 ├── policy/representative_policy.toml   # 11 rules; representative, not AU's policy
 ├── data/public/SOURCES.md              # where the source comes from (the PDF itself is fetched)
-├── tests/               # 34 tests and a hand-typed answer key
+├── tests/               # 40 tests and a hand-typed answer key
 ├── scripts/             # fetch_sources.py, run_demo.py, verify_excel.py
 └── docs/                # architecture, idea submission, sample outputs, video
 ```
@@ -135,10 +144,10 @@ ic-copilot/
 
 | Check | How | Result |
 |---|---|---|
-| Tests | `python -m unittest discover -s tests -v`, also run by GitHub Actions on Ubuntu and Windows with Python 3.11 and 3.13 | 34 tests pass |
+| Tests | `python -m unittest discover -s tests -v`, also run by GitHub Actions on Ubuntu and Windows with Python 3.11 and 3.13 | 40 tests pass |
 | Extraction | `tests/answer_key.toml`, typed by hand from the advertisement, compared field by field | 50 numeric fields and 3 dates match |
 | Calculations | hand-worked values in the answer key | 21 of 21 match after rounding |
-| Workbook formulas | `python scripts/verify_excel.py <workbook>` recalculates in Microsoft Excel (needs `pywin32`) or LibreOffice (`soffice` on PATH) and compares with the engine's unrounded results | 26 of 26 equal, in each of the four sample workbooks |
+| Workbook formulas | `python scripts/verify_excel.py <workbook>` recalculates in Microsoft Excel (needs `pywin32`) or LibreOffice (`soffice` on PATH) and compares with the engine's unrounded results; every computed row must hold a live formula | 26 of 26 equal, in each of the four sample workbooks |
 | Audit log | tests edit one logged value and remove the last line | both detected (the second through the head recorded in the case state) |
 
 Not yet tested: scanned pages (no OCR), the RHP, AU's policy extract and templates, Mainboard versus

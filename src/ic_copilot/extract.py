@@ -56,6 +56,13 @@ class ExtractionError(Exception):
     pass
 
 
+def open_pdf(source) -> pymupdf.Document:
+    """Open a source given as verified bytes (the normal case) or as a path (tests and tools)."""
+    if isinstance(source, (bytes, bytearray)):
+        return pymupdf.open(stream=bytes(source), filetype="pdf")
+    return pymupdf.open(source)
+
+
 def locate_table_cell(page: pymupdf.Page, loc: dict) -> tuple[str, list[Word]]:
     """Find the words in the cell at (row label, column x-range) inside a table region."""
     clip = tuple(loc["table_clip"])
@@ -126,7 +133,7 @@ def locate(page: pymupdf.Page, loc: dict) -> tuple[str, list[Word]]:
     raise ExtractionError(f"unknown locator type {loc['type']}")
 
 
-def extract_fields(specs: dict, doc_paths: dict[str, Path]) -> list[Field]:
+def extract_fields(specs: dict, doc_paths: dict[str, bytes | Path]) -> list[Field]:
     fields: list[Field] = []
     opened: dict[str, pymupdf.Document] = {}
     try:
@@ -142,7 +149,7 @@ def extract_fields(specs: dict, doc_paths: dict[str, Path]) -> list[Field]:
                 continue
             doc_id = loc["doc_id"]
             if doc_id not in opened:
-                opened[doc_id] = pymupdf.open(doc_paths[doc_id])
+                opened[doc_id] = open_pdf(doc_paths[doc_id])
             pdf = opened[doc_id]
             try:
                 if not 1 <= loc["page"] <= pdf.page_count:
@@ -170,7 +177,7 @@ def extract_fields(specs: dict, doc_paths: dict[str, Path]) -> list[Field]:
     return fields
 
 
-def apply_scenario(fields: list[Field], scenario: dict, doc_paths: dict[str, Path]) -> list[Field]:
+def apply_scenario(fields: list[Field], scenario: dict, doc_paths: dict[str, bytes | Path]) -> list[Field]:
     """Overwrite fields with labelled test data, simulating an extraction error.
 
     The replacement can point its citation at a different cell, as a mis-read table would.
@@ -181,7 +188,7 @@ def apply_scenario(fields: list[Field], scenario: dict, doc_paths: dict[str, Pat
         value, markers = parse_number(inj["value"])
         cite = f.citation
         if "cite_row" in inj:
-            with pymupdf.open(doc_paths[cite.doc_id]) as pdf:
+            with open_pdf(doc_paths[cite.doc_id]) as pdf:
                 loc = {"table_clip": inj["cite_table_clip"], "row_label": inj["cite_row"],
                        "column_x": inj["cite_column_x"], "label_x": inj["cite_label_x"]}
                 text, words = locate_table_cell(pdf[cite.page - 1], loc)
@@ -196,13 +203,13 @@ def apply_scenario(fields: list[Field], scenario: dict, doc_paths: dict[str, Pat
     return fields
 
 
-def extract_lists(specs: dict, doc_paths: dict[str, Path]) -> dict:
+def extract_lists(specs: dict, doc_paths: dict[str, bytes | Path]) -> dict:
     """Extract repeated items, such as numbered risk-factor headings, each with its own citation."""
     out: dict = {}
     for spec in specs.get("list", []):
         pattern = re.compile(spec["pattern"])
         items = []
-        with pymupdf.open(doc_paths[spec["doc_id"]]) as pdf:
+        with open_pdf(doc_paths[spec["doc_id"]]) as pdf:
             for pno in spec["pages"]:
                 for line in _lines(pdf[pno - 1]):
                     text = " ".join(w[4] for w in line)

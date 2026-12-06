@@ -20,6 +20,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .audit import AuditLog
+from .extract import open_pdf
+from .engine import LOW_CONFIDENCE, TRUSTED_STATUSES
 from .models import Field
 from .numbers import fmt, fmt_unrounded
 
@@ -87,12 +89,17 @@ class _Context:
     def reproduces(self, *metric_ids: str) -> bool:
         return all(self.m.get(i) is not None and self.m[i].matches_printed for i in metric_ids)
 
-    def num(self, field_id: str):
+    def trusted(self, field_id: str):
+        """The value only if it is cited, confident and not suspect; otherwise None."""
         x = self.f.get(field_id)
-        return x.value if x is not None and isinstance(x.value, Decimal) else None
+        if (x is None or not isinstance(x.value, Decimal) or x.citation is None or x.status not in TRUSTED_STATUSES
+                or x.confidence < LOW_CONFIDENCE or field_id in self.suspect):
+            return None
+        return x.value
 
     def banner(self) -> str:
-        parts = [f"DRAFT FOR REVIEW - version {self.version} - {self.entry['approval']['status']}",
+        parts = [f"DRAFT FOR REVIEW - version {self.version} - {self.entry['approval']['status']} at generation "
+                 "(an approval is recorded in approval_receipt.json and the audit log; this file is not rewritten)",
                  "decision support only; no investment decision is made by this system"]
         if self.test:
             what = [f"scenario {self.state['scenario']}"] if self.state.get("scenario") else []
@@ -186,7 +193,7 @@ def write_workbook(ctx: _Context, path: Path) -> None:
 
     calc = _sheet(wb, "Calculations", ["Metric ID", "Metric", "Formula", "Excel result", "Engine result (unrounded)",
                                        "Unit", "Printed value", "Reproduces printed?", "Status", "Inputs", "Note"],
-                  [26, 46, 60, 16, 26, 11, 14, 12, 14, 70, 60])
+                  [26, 46, 60, 16, 26, 11, 14, 20, 14, 70, 60])
     for n, m in enumerate(ctx.result["metrics"], start=2):
         refs[m.metric_id] = f"Calculations!$D${n}"
     for n, m in enumerate(ctx.result["metrics"], start=2):
@@ -343,7 +350,7 @@ def write_note(ctx: _Context, path: Path) -> None:
     _p(doc, "calc", f"Diluted EPS changed {ctx.mv('eps_diluted_growth_fy2025')}% from FY2024 to FY2025 and "
                     f"{ctx.mv('eps_diluted_growth_fy2026')}% from FY2025 to FY2026. The weighted-average diluted EPS "
                     f"recomputes to Rs {ctx.mv('eps_diluted_wavg_calc')} "
-                    f"({'matches' if ctx.m['eps_diluted_wavg_calc'].matches_printed else 'does NOT match'} the printed "
+                    f"({ {True: 'matches', False: 'does NOT match', None: 'cannot yet be compared with'}[ctx.m['eps_diluted_wavg_calc'].matches_printed]} the printed "
                     f"Rs {ctx.v('eps_diluted_wavg')}).")
     _p(doc, "fact", f"Weighted-average return on net worth over the last three fiscal years is "
                     f"{ctx.v('ronw_wavg')}% {ctx.cite('ronw_wavg')}.")
@@ -354,9 +361,9 @@ def write_note(ctx: _Context, path: Path) -> None:
                                  ("FY2026", "revenue_fy2026", "pbt_fy2026", "cfo_fy2026"),
                                  ("FY2025", "revenue_fy2025", "pbt_fy2025", "cfo_fy2025"),
                                  ("FY2024", "revenue_fy2024", "pbt_fy2024", "cfo_fy2024")):
-        rows.append([label, ctx.v(rev), ctx.v(pbt), ctx.v(cfo)])
-    _table(doc, ["Period", "Revenue from operations (Rs million) [D2 p.1]", "Profit before tax [D2 p.3]",
-                 "Net cash from operations [D2 p.3]"], rows)
+        rows.append([label] + [f"{ctx.v(fid)} {ctx.cite(fid)}" for fid in (rev, pbt, cfo)])
+    _table(doc, ["Period", "Revenue from operations (Rs million)", "Profit before tax",
+                 "Net cash from operations"], rows)
     match = ("both reproduce the percentages printed on p. 1" if ctx.reproduces("revenue_growth_fy2025",
                                                                                 "revenue_growth_fy2026")
              else "these do NOT both reproduce the percentages printed on p. 1; see the exception report")
@@ -364,9 +371,15 @@ def write_note(ctx: _Context, path: Path) -> None:
                     f"{ctx.mv('revenue_growth_fy2026')}% in FY2026; {match}.")
     periods = (("FY2024", "cfo_fy2024", "pbt_fy2024"), ("FY2025", "cfo_fy2025", "pbt_fy2025"),
                ("FY2026", "cfo_fy2026", "pbt_fy2026"), ("the latest quarter", "cfo_q1fy27", "pbt_q1fy27"))
-    neg_cfo = [p for p, c, _ in periods if ctx.num(c) is not None and ctx.num(c) < 0]
-    gap = [p for p, c, b in periods if ctx.num(c) is not None and ctx.num(b) is not None
-           and ctx.num(c) < 0 < ctx.num(b)]
+    # Risk prose uses trusted values only; uncited, low-confidence or suspect values go to the reviewer.
+    held = [fid for _, c, b in periods for fid in (c, b) if ctx.f.get(fid) and ctx.f[fid].value is not None
+            and ctx.trusted(fid) is None]
+    neg_cfo = [p for p, c, _ in periods if ctx.trusted(c) is not None and ctx.trusted(c) < 0]
+    gap = [p for p, c, b in periods if ctx.trusted(c) is not None and ctx.trusted(b) is not None
+           and ctx.trusted(c) < 0 < ctx.trusted(b)]
+    if held:
+        _p(doc, "rev", "Not used in the cash-flow commentary because they are unverified (see the exception report): "
+           + ", ".join(held) + ".")
     if neg_cfo:
         _p(doc, "calc", "Operating cash flow was negative in " + ", ".join(neg_cfo)
            + (" while profit before tax was positive in " + ", ".join(gap) if gap else "") + ".")
@@ -390,7 +403,7 @@ def write_note(ctx: _Context, path: Path) -> None:
     for mid in ("pe_basic_floor", "pe_basic_cap", "pe_diluted_floor", "pe_diluted_cap"):
         m = ctx.m[mid]
         rows.append([m.name, m.formula, m.display, m.printed_value, ctx.cite(m.printed_field),
-                     "yes" if m.matches_printed else "NO"])
+                     {True: "yes", False: "NO", None: ""}[m.matches_printed]])
     _table(doc, ["Metric", "Formula", "Computed", "Printed", "Printed at", "Reproduced"], rows)
     _p(doc, "calc", f"At the cap, the diluted P/E is {ctx.mv('pe_vs_peer_pct')}% relative to the peer-group average "
                     f"of {ctx.v('peer_avg_pe')}x {ctx.cite('peer_avg_pe')}. The basis matters: on basic EPS the P/E at "
@@ -448,8 +461,8 @@ def write_audit_trail_file(state: dict, out_dir: Path, path: Path) -> None:
 
 
 # ---------------------------------------------------------------- HTML review page
-def _crop(doc_path: Path, page_no: int, bbox, column=None, pad=(70, 26)) -> str:
-    with pymupdf.open(doc_path) as pdf:
+def _crop(source: bytes, page_no: int, bbox, column=None, pad=(70, 26)) -> str:
+    with open_pdf(source) as pdf:
         page = pdf[page_no - 1]
         x0, y0, x1, y1 = bbox
         clip = pymupdf.Rect(max(0, x0 - pad[0] * 3), max(0, y0 - pad[1]), min(page.rect.x1, x1 + pad[0]),
@@ -501,7 +514,7 @@ def write_review_page(ctx: _Context, path: Path) -> None:
     ]
     out = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>IC Copilot review: {e(ctx.state['issuer'])}"
            f"</title><style>{CSS}</style></head><body>",
-           f"<header><div class='sub'>IC COPILOT  ·  REVIEW  ·  VERSION {ctx.version}  ·  {e(ctx.entry['approval']['status'].upper())}</div>"
+           f"<header><div class='sub'>IC COPILOT  ·  REVIEW  ·  VERSION {ctx.version}  ·  {e(ctx.entry['approval']['status'].upper())} AT GENERATION</div>"
            f"<h1>{e(ctx.state['issuer'])}: IPO appraisal draft</h1></header>",
            f"<div class='banner{' test' if ctx.test else ''}'>{e(ctx.banner())}</div><main>",
            "<div class='kpis'>" + "".join(f"<div class='kpi'><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in kpis) + "</div>"]
@@ -528,8 +541,10 @@ def write_review_page(ctx: _Context, path: Path) -> None:
     for m in metrics:
         inputs = "<br>".join(f"<span class='mono'>{e(i)}</span> = {e(_input_text(ctx, i))}" for i in m.inputs)
         st = "ok" if m.status == "ok" else m.status
+        pill_cls, pill_txt = {True: ("yes", "reproduced"), False: ("NO", "not reproduced"),
+                              None: ("MANUAL_REVIEW", "unverified")}[m.matches_printed]
         printed = "" if m.printed_value is None else (
-            f"{m.printed_value} <span class='pill {'yes' if m.matches_printed else 'NO'}'>{'reproduced' if m.matches_printed else 'not reproduced'}</span>")
+            f"{m.printed_value} <span class='pill {pill_cls}'>{pill_txt}</span>")
         out.append(f"<tr><td><b>{e(m.name)}</b><br><span class='small'>{e(m.unit)}</span></td><td class='mono'>{e(m.formula)}</td>"
                    f"<td class='small'>{inputs}</td><td><b>{e(m.display)}</b></td><td class='mono'>{e(fmt_unrounded(m.result, 10))}</td>"
                    f"<td>{printed}</td><td><span class='pill {st}'>{e(m.status)}</span></td></tr>")
@@ -543,7 +558,7 @@ def write_review_page(ctx: _Context, path: Path) -> None:
         if x.status == "not-located":
             src = f"<span class='pill critical'>locator failed</span> <span class='small'>{e(x.note)}</span>"
         elif c and c.bbox:
-            img = _crop(ctx.case.doc_paths[c.doc_id], c.page, c.bbox, c.column_x_range)
+            img = _crop(ctx.case.doc_bytes[c.doc_id], c.page, c.bbox, c.column_x_range)
             src = (f"<details><summary>{e(c.doc_id)} p.{c.page}{(' · ' + e(c.row) + ' › ' + e(c.column)) if c.row else ''}</summary>"
                    f"<img alt='source excerpt' src='data:image/png;base64,{img}'></details>")
         val = "MISSING" if x.value is None else str(x.value)

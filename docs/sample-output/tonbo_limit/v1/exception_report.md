@@ -1,6 +1,6 @@
 # Exception report: Tonbo Imaging India Limited
 
-_DRAFT FOR REVIEW - version 1 - awaiting approval | TEST DATA (scenario holding_at_limit; synthetic inputs: existing_holding_shares, existing_industry_exposure_cr, proposed_allotment_shares) | decision support only; no investment decision is made by this system | policy REPRESENTATIVE-2026-12 is representative, not AU's_
+_DRAFT FOR REVIEW - version 1 - awaiting approval at generation (an approval is recorded in approval_receipt.json and the audit log; this file is not rewritten) | TEST DATA (scenario holding_at_limit; synthetic inputs: existing_holding_shares, existing_industry_exposure_cr, proposed_allotment_shares) | decision support only; no investment decision is made by this system | policy REPRESENTATIVE-2026-12 is representative, not AU's_
 
 Version 1, generated 2026-12-06T10:00:00+05:30. Policy: REPRESENTATIVE-2026-12.
 

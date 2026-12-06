@@ -2,7 +2,6 @@
 
   python -m ic_copilot run      --case cases/tonbo/case.toml [--scenario NAME] --out out/tonbo [--force]
   python -m ic_copilot correct  --out out/tonbo --field FIELD_ID --value VALUE --reason TEXT --reviewer NAME
-                                [--evidence-doc D2 --evidence-page 5]
   python -m ic_copilot approve  --out out/tonbo --reviewer NAME
   python -m ic_copilot verify-audit --out out/tonbo
 """
@@ -55,8 +54,6 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--value", required=True)
     c.add_argument("--reason", required=True)
     c.add_argument("--reviewer", required=True)
-    c.add_argument("--evidence-doc", help="document ID where the revised value is printed")
-    c.add_argument("--evidence-page", type=int, help="page number where the revised value is printed")
     a = sub.add_parser("approve", help="approve the stored latest version as a draft for the IC")
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--reviewer", required=True)
@@ -68,8 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "run":
             state = pipeline.run(args.case, args.policy, args.out, scenario=args.scenario, force=args.force)
         elif args.cmd == "correct":
-            state = pipeline.correct(args.out, args.field, args.value, args.reason, args.reviewer,
-                                     evidence_doc=args.evidence_doc, evidence_page=args.evidence_page)
+            state = pipeline.correct(args.out, args.field, args.value, args.reason, args.reviewer)
         elif args.cmd == "approve":
             state = pipeline.approve(args.out, args.reviewer)
         else:

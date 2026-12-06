@@ -23,6 +23,7 @@ from openpyxl import load_workbook  # noqa: E402
 from ic_copilot import engine, pipeline  # noqa: E402
 from ic_copilot.audit import AuditLog  # noqa: E402
 from ic_copilot.extract import extract_fields  # noqa: E402
+from ic_copilot.ingest import sha256_of  # noqa: E402
 from ic_copilot.models import field_from_plain  # noqa: E402
 from ic_copilot.numbers import (  # noqa: E402
     DivisionByZero, evaluate, parse_number, round_half_even, round_half_up)
@@ -211,6 +212,7 @@ class SwappedEpsTests(unittest.TestCase):
         ev = by(AuditLog(self.out / "audit_log.jsonl").events(), "action", "correct value")
         self.assertEqual((ev["before"], ev["after"], ev["actor"], ev["source_doc"], ev["source_page"]),
                          ("62.61", "13.63", "reviewer", "D2", 5))
+        self.assertEqual((ev["before_test_data"], ev["after_test_data"]), (True, False))  # lineage kept
         lines = (self.out / "audit_log.jsonl").read_text(encoding="utf-8").splitlines()
         copy = self.tmp / "tampered"
         copy.mkdir()
@@ -226,10 +228,19 @@ class SwappedEpsTests(unittest.TestCase):
         self.assertFalse(AuditLog(self.tmp / "nowhere.jsonl").verify()[0])
 
     def test_approval_binds_to_stored_version_and_is_reset_by_a_later_correction(self):
+        before = {n: sha256_of(self.out / "v2" / n) for n in pipeline.ARTIFACTS}
         state = pipeline.approve(self.out, "reviewer")
         appr = latest(state)["approval"]
         self.assertTrue(appr["status"].startswith("approved"))
         self.assertEqual(appr["content_sha256"], pipeline.entry_hash(latest(state)))
+        after = {n: sha256_of(self.out / "v2" / n) for n in pipeline.ARTIFACTS}
+        self.assertEqual(before, after)                         # the reviewed bytes are the approved bytes
+        receipt = json.loads((self.out / "v2" / pipeline.RECEIPT).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["reviewed_files_sha256"], before)
+        ev = by(AuditLog(self.out / "audit_log.jsonl").events(), "action", "approve draft")
+        self.assertEqual((ev["seq"], ev["hash"]), (receipt["audit_event"]["seq"], receipt["audit_event"]["hash"]))
+        with self.assertRaises(ValueError):
+            pipeline.approve(self.out, "reviewer")            # already approved
         state = pipeline.correct(self.out, "eps_diluted_fy2024", "13.63", "re-confirmed", "reviewer")
         self.assertEqual(state["versions"][1]["approval"]["status"], "superseded")
         self.assertEqual(latest(state)["approval"]["status"], "awaiting approval")
@@ -255,15 +266,90 @@ class ReviewerSafeguardTests(unittest.TestCase):
         for rid in ("P6", "P7"):
             self.assertEqual(by(v2["policy"], "rule_id", rid)["status"], "MANUAL_REVIEW", rid)
 
-    def test_evidence_page_must_hold_the_exact_value(self):
+    def test_a_number_printed_elsewhere_is_not_evidence(self):
         out = self.tmp / "evid"
         pipeline.run(CASE, POLICY, out, scenario="swapped_eps")
-        with self.assertRaises(ValueError):    # table cell: evidence elsewhere on the page is not accepted
-            pipeline.correct(out, "eps_diluted_fy2024", "62.61", "basic value", "reviewer", "D2", 5)
-        with self.assertRaises(ValueError):    # page out of range
-            pipeline.correct(out, "ronw_wavg", "20.41", "x", "reviewer", "D2", -1)
-        v = latest(pipeline.correct(out, "ronw_wavg", "632.16", "sign test", "reviewer", "D2", 3))
-        self.assertEqual(by(v["fields"], "field_id", "ronw_wavg")["status"], "override-uncited")  # p. 3 prints (632.16)
+        v = latest(pipeline.correct(out, "eps_diluted_fy2024", "62.61", "basic value", "reviewer"))
+        self.assertEqual(by(v["fields"], "field_id", "eps_diluted_fy2024")["status"], "override-uncited")
+        v = latest(pipeline.correct(out, "ronw_wavg", "76.17", "the P/E on p. 5", "reviewer"))
+        f = by(v["fields"], "field_id", "ronw_wavg")
+        self.assertEqual(f["status"], "override-uncited")    # 76.17 is printed on p. 5, but as a P/E
+        self.assertIsNone(f["citation"])
+
+    def test_uncited_overrides_of_compared_values_are_held_not_crashed(self):
+        out = self.tmp / "held"
+        pipeline.run(CASE, POLICY, out)
+        v = latest(pipeline.correct(out, "post_offer_shares", "57282101", "check", "reviewer"))
+        self.assertEqual(by(v["policy"], "rule_id", "P5")["status"], "MANUAL_REVIEW")
+        self.assertTrue(any(e["kind"] == "conflicting value" and "uncited" in e["detail"] for e in v["exceptions"]))
+        v = latest(pipeline.correct(out, "eps_diluted_wavg", "11.00", "check", "reviewer"))
+        m = by(v["metrics"], "metric_id", "eps_diluted_wavg_calc")
+        self.assertEqual((m["status"], m["matches_printed"]), ("provisional", None))
+        self.assertTrue(pipeline.verify(out)[0])
+
+    def test_uncited_cash_flow_override_is_kept_out_of_risk_text(self):
+        out = self.tmp / "cfo"
+        pipeline.run(CASE, POLICY, out)
+        v = latest(pipeline.correct(out, "cfo_fy2026", "100", "check", "reviewer"))
+        self.assertFalse(any(e["subject"] == "Negative operating cash flow" for e in v["exceptions"]))
+        from docx import Document
+        doc = Document(str(out / "v2" / "IC_Note_draft.docx"))
+        text = "\n".join(p.text for p in doc.paragraphs)
+        self.assertIn("Not used in the cash-flow commentary", text)
+        self.assertIn("cfo_fy2026", text)
+        cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
+        self.assertTrue(any(c.startswith("100.00") and c.endswith("[not cited]") for c in cells))
+
+    def test_force_replaces_only_an_intact_case_and_only_its_own_files(self):
+        out = self.tmp / "force"
+        pipeline.run(CASE, POLICY, out)
+        (out / "v1" / "my_notes.txt").write_text("mine", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            pipeline.run(CASE, POLICY, out, force=True)
+        self.assertTrue((out / "v1" / "my_notes.txt").exists())
+        (out / "v1" / "my_notes.txt").unlink()
+        pipeline.run(CASE, POLICY, out, force=True)
+        self.assertTrue(pipeline.verify(out)[0])
+        fake = self.tmp / "fake"
+        fake.mkdir()
+        (fake / "state.json").write_text("{}", encoding="utf-8")
+        (fake / "keep.txt").write_text("mine", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            pipeline.run(CASE, POLICY, fake, force=True)
+        self.assertTrue((fake / "keep.txt").exists())
+
+    def test_failed_approval_leaves_log_state_and_files_unchanged(self):
+        out = self.tmp / "rollback"
+        pipeline.run(CASE, POLICY, out)
+        log_before = (out / "audit_log.jsonl").read_bytes()
+        state_before = (out / "state.json").read_bytes()
+        real = pipeline._save_state
+
+        def boom(*a, **k):
+            raise OSError("disk full (injected)")
+        pipeline._save_state = boom
+        try:
+            with self.assertRaises(OSError):
+                pipeline.approve(out, "reviewer")
+        finally:
+            pipeline._save_state = real
+        self.assertEqual((out / "audit_log.jsonl").read_bytes(), log_before)
+        self.assertEqual((out / "state.json").read_bytes(), state_before)
+        self.assertFalse((out / "v1" / pipeline.RECEIPT).exists())
+        self.assertFalse((out / ".lock").exists())
+        self.assertTrue(pipeline.approve(out, "reviewer"))     # the case is still usable
+
+    def test_grouped_inputs_are_normalised_once(self):
+        case = pipeline.Case(CASE, POLICY)
+        case.case["inputs"]["proposed_allotment_shares"]["value"] = "5,72,820"
+        inputs = case.inputs_for(None)
+        self.assertEqual(inputs["proposed_allotment_shares"]["value"], "572820")
+        fields = extract_fields(case.field_spec, case.doc_bytes)
+        m = next(x for x in engine.compute_metrics(case.metric_spec, fields, inputs) if x.metric_id == "bank_holding_pct")
+        self.assertEqual(m.status, "ok")
+        case.case["inputs"]["proposed_allotment_shares"]["value"] = "572820*"
+        with self.assertRaises(ValueError):
+            case.inputs_for(None)
 
     def test_approval_refused_when_a_generated_file_changed(self):
         out = self.tmp / "edit"
@@ -304,6 +390,19 @@ class ReviewerSafeguardTests(unittest.TestCase):
         case.case["inputs"]["proposed_allotment_shares"]["value"] = "NaN"
         with self.assertRaises(ValueError):
             case.inputs_for(None)
+
+    def test_negative_exposure_inputs_send_p6_to_manual_review(self):
+        case = pipeline.Case(CASE, POLICY)
+        fields = extract_fields(case.field_spec, case.doc_paths)
+        inputs = case.inputs_for(None)
+        inputs["proposed_allotment_shares"]["value"] = "-100"
+        inputs["existing_industry_exposure_cr"]["value"] = "-50"
+        metrics = engine.compute_metrics(case.metric_spec, fields, inputs)
+        status = {m.metric_id: m.status for m in metrics}
+        self.assertEqual(status["proposed_investment_cr"], "error")
+        self.assertNotEqual(status["industry_exposure_after_cr"], "ok")
+        results, _ = engine.evaluate_policy(case.policy, fields, metrics, inputs)
+        self.assertEqual(next(p for p in results if p.rule_id == "P6").status, "MANUAL_REVIEW")
 
     def test_rejected_calculation_has_no_live_formula(self):
         out = self.tmp / "nf"

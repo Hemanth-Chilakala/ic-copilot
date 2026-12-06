@@ -1,0 +1,22 @@
+{
+ "case_id": "tonbo-imaging",
+ "issuer": "Tonbo Imaging India Limited",
+ "version": 2,
+ "status": "approved (draft for IC)",
+ "by": "DCM reviewer (demo)",
+ "at": "2026-12-06T10:07:00+05:30",
+ "content_sha256": "7d737d620420cb65e516a6b970fc0c48d257275955bed54960e86fa5353b11bd",
+ "reviewed_files_sha256": {
+  "IPO_Working.xlsx": "2e3da32acab220bbf51ddf5241c7d0c399aabd63e85bf5740a923577ebd015fb",
+  "IC_Note_draft.docx": "06c39552553c610d0de94a212b3b494da82fcad7a1efbf18c5687781f13ad0ae",
+  "exception_report.md": "8abded05926be0a3ef6c11f3e6281f28b34a38997699b65dc8c710f3339c38ba",
+  "audit_trail.md": "96e2e619f18d1b8c7c42d3f5ffa10562c0aeb04589e378ee159b57870ebc3143",
+  "exceptions.json": "d9a1a30894ab15f58b650d410baaf98348d34aa74e8457c661619848743cf019",
+  "review.html": "9996e9b626b42265fb24923e3cefa361edbf8d363a5160423841dc6bc03dc0e0"
+ },
+ "audit_event": {
+  "seq": 9,
+  "hash": "2e934f0d31a1770f961645e0f0030deb8121f02ae1b16e4132e849aedd80a02b"
+ },
+ "note": "The files in this folder are the exact bytes the reviewer approved; their banners show the status at generation. A later version supersedes this approval (see state.json and the audit log). No investment decision is recorded."
+}

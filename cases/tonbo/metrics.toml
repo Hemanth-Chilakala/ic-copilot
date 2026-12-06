@@ -175,12 +175,14 @@ id = "proposed_investment_cr"
 name = "Proposed investment at cap"
 expr = "{proposed_allotment_shares} * {price_cap} / 10000000"
 unit = "Rs crore"
+guards = ["proposed_allotment_shares >= 0", "proposed_allotment_shares is integer"]
 
 [[metric]]
 id = "industry_exposure_after_cr"
 name = "Industry-group exposure after allotment"
 expr = "{existing_industry_exposure_cr} + {proposed_investment_cr}"
 unit = "Rs crore"
+guards = ["existing_industry_exposure_cr >= 0", "proposed_investment_cr >= 0"]
 
 [[metric]]
 id = "stop_loss_trigger_at_cap"

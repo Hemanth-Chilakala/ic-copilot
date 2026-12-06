@@ -59,11 +59,16 @@ format and logic only.
 
 ## Review integrity (built)
 
-- A correction needs a reason. It is accepted as `corrected` only if the revised value is found in the
-  field's own cell or on an evidence page the reviewer names; otherwise it is an `uncited override`,
-  and every calculation and policy check that depends on it is held for manual review.
-- Approval binds to the stored version: the content hash is logged, nothing is recalculated, and
-  approval is refused if any configuration or source file changed since the run.
+- A correction needs a reason. It is accepted as `corrected` only if the revised value is printed at
+  the field's own source location (table cell or labelled text line); otherwise it is an `uncited
+  override`, and every calculation, printed-figure comparison and policy check that depends on it is
+  held for manual review. Risk text uses cited, verified values only.
+- Approval binds to the stored version and the exact reviewed bytes: each version's file hashes are
+  written to the audit chain when it is published, approval checks the files against them, rewrites
+  nothing and writes `approval_receipt.json`. It is refused if any configuration or source file changed
+  since the run.
+- Audit events and case state commit together (a failure rolls both back), under a per-case lock.
+  Sources are read once, so the checksum covers the bytes that are extracted and previewed.
 - The audit log is hash-chained; the case state records its head, so removing the last events is
   detected as well as editing them.
 

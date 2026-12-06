@@ -40,19 +40,31 @@ def resolve(case: dict, rel: str) -> Path:
     return (case["_dir"] / rel).resolve()
 
 
-def ingest(case: dict, now: str | None = None) -> list[SourceDocument]:
-    """Register every document in the case manifest. Fails if a checksum does not match."""
-    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
-    docs: list[SourceDocument] = []
+def read_sources(case: dict) -> dict[str, bytes]:
+    """Read every source document once. Checksums, extraction, evidence checks and previews all use
+    these bytes, so a file replaced on disk mid-run cannot break the link to the recorded digest."""
+    out = {}
     for d in case["documents"]:
         path = resolve(case, d["path"])
         if not path.exists():
-            raise FileNotFoundError(f"{d['doc_id']}: {path} not found")
-        digest = sha256_of(path)
+            raise FileNotFoundError(f"{d['doc_id']}: {path} not found (run scripts/fetch_sources.py)")
+        out[d["doc_id"]] = path.read_bytes()
+    return out
+
+
+def ingest(case: dict, now: str | None = None, data: dict[str, bytes] | None = None) -> list[SourceDocument]:
+    """Register every document in the case manifest. Fails if a checksum does not match."""
+    stamp = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    data = data if data is not None else read_sources(case)
+    docs: list[SourceDocument] = []
+    for d in case["documents"]:
+        path = resolve(case, d["path"])
+        blob = data[d["doc_id"]]
+        digest = hashlib.sha256(blob).hexdigest()
         expected = d.get("sha256")
         if expected and expected != digest:
             raise ValueError(f"{d['doc_id']}: checksum mismatch ({digest} != {expected})")
-        with pymupdf.open(path) as pdf:
+        with pymupdf.open(stream=blob, filetype="pdf") as pdf:
             pages = pdf.page_count
         rank, label = HIERARCHY[d["hierarchy"]]
         docs.append(

@@ -31,6 +31,9 @@ or executes an investment decision.
 
 ## 2. The idea
 
+Sections 2, 4 and 5 describe the planned prototype. Section 8 lists what the proof of concept already
+runs: there, extraction uses layout locators instead of a model, and narrative uses template sentences.
+
 In both drafts, every entry carries one of three labels:
 
 1. **Extracted fact.** The model proposes a value only together with the text span it came from. The
@@ -38,8 +41,8 @@ In both drafts, every entry carries one of three labels:
    mandatory fields are flagged as critical or non-critical, never filled in.
 2. **System calculation.** Python computes each derived metric on unrounded values and shows the
    formula, inputs, unit, period and sources. The model does no arithmetic.
-3. **AI-drafted narrative.** Prose is written only from verified facts and calculations, and labelled
-   as AI-generated.
+3. **Narrative.** Prose is written only from verified facts and calculations. The proof of concept
+   uses template sentences; in the prototype a model drafts them, labelled as AI-generated.
 
 The recommendation fields stay with the human reviewer.
 
@@ -67,7 +70,12 @@ swapped value are hypothetical test inputs, and the holding limit comes from AU'
   rather than pass. The quarter ended 30 June 2026 shows EPS of −₹3.20 (p. 5, not annualised), which
   the demo raises as a risk for the reviewer.
 
-## 4. Features, mapped to AU's tasks
+## 4. Features, mapped to AU's tasks (planned prototype)
+
+Already built for the advertisement: the document register with checksums, cited extraction,
+deterministic calculations and policy checks, the exception report, the four outputs, corrections,
+versioning, approval and the hash-chained audit log. Everything that needs the RHP, AU's files, OCR or
+a model is planned.
 
 - **Task 1, ingestion and parsing.** The reviewer uploads the RHP, anchor allocation file, redacted
   Investment Policy extract, approved public-data snapshots and output templates. Each file is logged
@@ -106,9 +114,11 @@ swapped value are hypothetical test inputs, and the holding limit comes from AU'
   action, source file and page or section, before and after values, rationale, timestamp and version. Access controls and masking apply by
   confidentiality level.
 
-## 5. Architecture and data handling
+## 5. Architecture and data handling (planned prototype)
 
-IC Copilot is a single Python application: FastAPI, SQLite and a background extraction worker.
+The prototype will be a single Python application: FastAPI, SQLite and a background extraction worker.
+The proof of concept is a command-line tool built on PyMuPDF layout locators, Python decimal
+arithmetic, openpyxl and python-docx.
 
 - **Parsing:** pdfplumber for text and table coordinates, Tesseract OCR (English and Hindi) for scanned
   pages, and PDF.js for the in-app source viewer with highlighting.
@@ -161,8 +171,8 @@ The deterministic core already runs on Tonbo's public price-band advertisement:
 [github.com/Hemanth-Chilakala/ic-copilot](https://github.com/Hemanth-Chilakala/ic-copilot).
 
 - 54 fields extracted, each cited to its page and bounding box; table values also to their row and
-  column. The 7 mandatory fields the advertisement does not contain (anchor book, rating, restated
-  profit after tax and others) are flagged and left blank.
+  column. 7 required inputs (anchor book, rating, restated profit after tax, free float and others)
+  are flagged and left blank in this run.
 - 12 of 14 printed figures match at the printed precision. The other two, the offer-for-sale amounts, carry a
   footnote about the ₹65 employee discount; the engine raises them as exceptions instead of accepting
   a number it cannot reproduce.
@@ -170,9 +180,10 @@ The deterministic core already runs on Tonbo's public price-band advertisement:
   in FY2025 and FY2026.
 - Microsoft Excel recalculates all 26 formulas in the exported IPO Working to the engine's values.
 - The swapped-EPS scenario is caught, corrected with a reason, saved as version 2 and logged in a
-  hash-chained audit trail that detects tampering. A correction that cannot be found in the source is
-  kept as an uncited override, and everything that depends on it is held for review.
-- 34 tests pass on Windows and Ubuntu, run automatically by GitHub Actions.
+  hash-chained audit trail that detects tampering. A correction that is not printed at the field's
+  own source location is kept as an uncited override, and everything that depends on it is held for
+  review. Approval leaves the reviewed files unchanged and records their hashes.
+- 40 tests pass on Windows and Ubuntu, run automatically by GitHub Actions.
 
 Limits: public data only; extraction uses layout locators rather than a language model; OCR is not
 built yet; the policy file is a labelled representative, not AU's Investment Policy.

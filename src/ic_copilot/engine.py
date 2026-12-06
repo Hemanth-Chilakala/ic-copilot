@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .models import ExceptionItem, Field, Metric, PolicyResult
-from .numbers import CalcError, DivisionByZero, evaluate, fmt, fmt_unrounded, placeholders, round_half_up
+from .numbers import CalcError, DivisionByZero, evaluate, fmt, fmt_unrounded, parse_number, placeholders, round_half_up
 
 LOW_CONFIDENCE = 0.90
 TRUSTED_STATUSES = ("extracted", "corrected")
@@ -21,8 +21,12 @@ def load_toml(path: Path) -> dict:
 def _numeric(fields: list[Field], inputs: dict[str, dict]) -> dict[str, Decimal]:
     values = {f.field_id: f.value for f in fields if isinstance(f.value, Decimal)}
     for key, spec in inputs.items():
-        values[key] = Decimal(str(spec["value"]))
+        values[key] = parse_number(str(spec["value"]))[0]
     return values
+
+
+def _cite(f: Field | None) -> str:
+    return f.citation.short() if f is not None and f.citation else "uncited"
 
 
 def _doubtful(f: Field) -> str | None:
@@ -120,6 +124,12 @@ def compute_metrics(spec: dict, fields: list[Field], inputs: dict[str, dict]) ->
             pf = by_id.get(printed)
             if pf is None or not isinstance(pf.value, Decimal):
                 metric.flags.append(f"printed value {printed} not available")
+            elif _doubtful(pf) or pf.citation is None:
+                # An uncited or doubtful printed value cannot confirm or refute the calculation.
+                metric.printed_value = pf.value
+                metric.flags.append(f"printed value is unverified: {_doubtful(pf) or printed + ' is uncited'}")
+                if metric.status in ("ok", "mismatch"):
+                    metric.status = "provisional"
             else:
                 metric.printed_value = pf.value
                 q = Decimal(1).scaleb(-m.get("compare_places", 2))
@@ -143,8 +153,8 @@ def consistency_checks(spec: dict, fields: list[Field]) -> list[ExceptionItem]:
         if a.value != b.value:
             out.append(ExceptionItem(
                 exc_id="", kind="conflicting value", severity="critical", subject=c["name"],
-                detail=f"{a.field_id} = {a.value} ({a.citation.short()}) but {b.field_id} = {b.value} "
-                       f"({b.citation.short()}). The reviewer must select the value.",
+                detail=f"{a.field_id} = {a.value} ({_cite(a)}) but {b.field_id} = {b.value} "
+                       f"({_cite(b)}). The reviewer must select the value.",
                 refs=[a.field_id, b.field_id], test_data=a.test_data or b.test_data))
     return out
 
@@ -190,6 +200,7 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
             results.append(PolicyResult(actual="not available", status="MANUAL_REVIEW", note=r["note"], **base))
         elif kind == "compare":
             m = mvals.get(r["metric"])
+            base["uses_test_data"] = base["uses_test_data"] or bool(m and m.uses_test_data)
             if m is None or m.result is None or m.status != "ok":
                 why = "calculation unavailable" if m is None or m.result is None else (
                     f"calculation is {m.status}: {'; '.join(m.flags) or m.status}")
@@ -201,7 +212,6 @@ def evaluate_policy(policy: dict, fields: list[Field], metrics: list[Metric],
             actual = f"{fmt(m.result, r.get('places', 2))} {r.get('unit', '')}".strip()
             if r.get("show_unrounded"):
                 actual += f" (unrounded {fmt_unrounded(m.result, 10)})"
-            base["uses_test_data"] = base["uses_test_data"] or m.uses_test_data
             res = PolicyResult(actual=actual, status="PASS" if ok else "FAIL", **base)
             if r.get("limit"):
                 res.utilisation = f"{fmt(m.result / threshold * 100, 1)}%"
@@ -293,7 +303,7 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
             items.append(ExceptionItem(
                 "", "unsupported calculation", "major" if footnoted else "critical", m.name,
                 f"Recomputed {fmt_unrounded(m.result, 6)} ({m.formula}) does not reproduce the printed "
-                f"{m.printed_value} ({pf.citation.short() if pf else ''})."
+                f"{m.printed_value} ({_cite(pf)})."
                 + (f" The printed value carries footnote '{pf.footnote_markers}'. {hint}" if footnoted else ""),
                 [m.metric_id] + m.inputs, test_data=m.uses_test_data))
         elif m.status in ("error", "not-meaningful", "missing-input", "provisional"):
@@ -311,27 +321,31 @@ def build_exceptions(fields: list[Field], metrics: list[Metric], policy_results:
 
     items += consistency
 
-    def cite(f: Field) -> str:
-        return f.citation.short() if f.citation else "uncited"
+    cite = _cite
+    conflicted = {r for e in consistency for r in e.refs}
+
+    def trusted(f: Field | None) -> bool:  # risk prose is generated from cited, verified values only
+        return bool(f and isinstance(f.value, Decimal) and f.citation and not _doubtful(f)
+                    and f.field_id not in conflicted)
 
     q = by_field.get("eps_diluted_q1fy27")
-    if q and isinstance(q.value, Decimal) and q.value < 0:
+    if trusted(q) and q.value < 0:
         items.append(ExceptionItem("", "risk flag", "major", "Loss in the latest reported quarter",
                                    f"Diluted EPS for the three months ended 30 June 2026 is {q.value} "
                                    f"(not annualised, {cite(q)}). The three-year profitability check uses fiscal "
                                    "years, so this does not fail it, but the reviewer should weigh it.",
                                    [q.field_id], test_data=q.test_data))
     cfo, pbt = by_field.get("cfo_fy2026"), by_field.get("pbt_fy2026")
-    if cfo and isinstance(cfo.value, Decimal) and cfo.value < 0:
+    if trusted(cfo) and cfo.value < 0:
         profit = ""
-        if pbt and isinstance(pbt.value, Decimal):
+        if trusted(pbt):
             profit = (f" while profit before tax is {'positive' if pbt.value > 0 else 'not positive'} "
                       f"({pbt.value}, {cite(pbt)})")
         items.append(ExceptionItem("", "risk flag", "major", "Negative operating cash flow",
                                    f"Net cash flow from operating activities is {cfo.value} in FY2026 "
                                    f"({cite(cfo)}){profit}; the advertisement lists negative operating cash flow as "
-                                   "risk factor 11.", [cfo.field_id] + ([pbt.field_id] if pbt else []),
-                                   test_data=cfo.test_data or bool(pbt and pbt.test_data)))
+                                   "risk factor 11.", [cfo.field_id] + ([pbt.field_id] if trusted(pbt) else []),
+                                   test_data=cfo.test_data or bool(trusted(pbt) and pbt.test_data)))
 
     rf = lists.get("risk_factors")
     if rf:
