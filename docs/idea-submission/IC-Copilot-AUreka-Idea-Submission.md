@@ -172,7 +172,7 @@ The deterministic core already runs on Tonbo's public price-band advertisement:
 - The swapped-EPS scenario is caught, corrected with a reason, saved as version 2 and logged in a
   hash-chained audit trail that detects tampering. A correction that cannot be found in the source is
   kept as an uncited override, and everything that depends on it is held for review.
-- 28 tests pass on Windows and Ubuntu, run automatically by GitHub Actions.
+- 34 tests pass on Windows and Ubuntu, run automatically by GitHub Actions.
 
 Limits: public data only; extraction uses layout locators rather than a language model; OCR is not
 built yet; the policy file is a labelled representative, not AU's Investment Policy.
