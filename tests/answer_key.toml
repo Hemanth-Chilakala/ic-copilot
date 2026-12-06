@@ -1,0 +1,73 @@
+# Answer key, typed by hand from the Tonbo price-band advertisement (doc D2), before comparing with
+# the extractor's output. Values are as printed; page numbers refer to the 6-page JM Financial copy.
+
+[fields]
+price_floor = "665.00"                  # p. 1, price band line
+price_cap = "700.00"                    # p. 1
+face_value = "2"                        # p. 1
+floor_times_fv = "332.50"               # p. 1
+cap_times_fv = "350.00"                 # p. 1
+min_bid_lot = "21"                      # p. 1
+employee_discount = "65"                # p. 1, footnote to the offer table
+ofs_shares = "12174046"                 # p. 1, offer table
+ofs_amount_floor_printed = "8094.83"    # p. 1, carries footnote *
+ofs_amount_cap_printed = "8520.92"      # p. 1, carries footnote *
+post_offer_shares = "57282100"          # p. 1, offer table, cap column
+post_offer_shares_floor_col = "57282100"
+mcap_floor_printed = "38092.60"         # p. 1, Rs million
+mcap_cap_printed = "40097.47"           # p. 1, Rs million
+pe_diluted_cap_headline = "78.83"       # p. 1, headline sentence
+pe_diluted_floor_headline = "74.89"     # p. 1
+peer_avg_pe = "81.62"                   # p. 1
+ronw_wavg = "20.40"                     # p. 1
+eps_basic_q1fy27 = "-3.20"              # p. 5, printed (3.20)*
+eps_diluted_q1fy27 = "-3.20"
+eps_basic_fy2026 = "9.19"               # p. 5, EPS table
+eps_basic_fy2025 = "13.38"
+eps_basic_fy2024 = "62.61"
+eps_basic_wavg = "19.49"
+eps_diluted_fy2026 = "8.88"
+eps_diluted_fy2025 = "12.70"
+eps_diluted_fy2024 = "13.63"
+eps_diluted_wavg = "10.95"
+weight_fy2026 = "3"
+weight_fy2025 = "2"
+weight_fy2024 = "1"
+pe_basic_floor_printed = "72.36"        # p. 5, P/E table
+pe_basic_cap_printed = "76.17"
+pe_diluted_floor_printed = "74.89"
+pe_diluted_cap_printed = "78.83"
+
+[dates]
+anchor_bid_date = "2026-10-14"
+bid_open_date = "2026-10-15"
+bid_close_date = "2026-10-19"
+
+[pages]
+price_cap = 1
+ofs_shares = 1
+post_offer_shares = 1
+eps_diluted_fy2026 = 5
+pe_diluted_cap_printed = 5
+
+# Calculations worked by hand.
+[metrics]
+pe_basic_floor = "72.36"            # 665 / 9.19 = 72.3612...
+pe_basic_cap = "76.17"              # 700 / 9.19 = 76.1697...
+pe_diluted_floor = "74.89"          # 665 / 8.88 = 74.8873...
+pe_diluted_cap = "78.83"            # 700 / 8.88 = 78.8288...
+eps_basic_wavg_calc = "19.49"       # (27.57 + 26.76 + 62.61) / 6 = 19.49 exactly
+eps_diluted_wavg_calc = "10.95"     # (26.64 + 25.40 + 13.63) / 6 = 10.945 exactly, half-up
+mcap_floor_mn = "38092.60"          # 57,282,100 x 665 / 1e6 = 38,092.5965
+mcap_cap_mn = "40097.47"            # 57,282,100 x 700 / 1e6 = 40,097.47
+mcap_cap_cr = "4009.75"             # 4,009.747
+ofs_amount_floor_mn = "8095.74"     # 12,174,046 x 665 / 1e6 = 8,095.7406 (printed 8,094.83*)
+ofs_amount_cap_mn = "8521.83"       # 12,174,046 x 700 / 1e6 = 8,521.8322 (printed 8,520.92*)
+ofs_pct_post_offer = "21.25"        # 21.2528...
+band_width_pct = "5.26"             # 35 / 665 = 5.263...
+pe_vs_peer_pct = "-3.42"            # 78.8288 / 81.62 - 1 = -3.420...
+eps_diluted_growth_fy2026 = "-30.08"  # (8.88 - 12.70) / 12.70
+eps_diluted_growth_fy2025 = "-6.82"   # (12.70 - 13.63) / 13.63
+min_application_cap = "14700.00"    # 21 x 700
+bank_holding_pct = "1.00"           # 572,820 / 57,282,100 = 0.99999825...%
+stop_loss_trigger_at_cap = "665.00"

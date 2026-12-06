@@ -1,0 +1,37 @@
+# Case manifest: Tonbo Imaging India Limited (AU's PS2 reference case).
+#
+# Only public documents are ingested in this proof of concept. AU's data package (the 554-page RHP,
+# anchor intimation letter, scanned policy extract, exposure summary and sample outputs) has not been
+# received; the fields that need it are recorded as missing, never filled in.
+
+case_id = "tonbo-imaging"
+issuer = "Tonbo Imaging India Limited"
+issue_type = "Mainboard"          # Mainboard or SME; selects the template variant
+appraisal_cutoff = "2026-10-14"   # anchor bidding date; later documents are not used
+
+[[documents]]
+doc_id = "D2"
+path = "../../data/public/Tonbo_PriceBand_Advertisement.pdf"
+doc_type = "Price-band advertisement (digital copy)"
+version_date = "2026-10-12"
+source_owner = "Tonbo Imaging India Limited / JM Financial (BRLM)"
+confidentiality = "Public"
+hierarchy = "exchange_issuer_lm_filing"
+sha256 = "947211830c22f409884f24df2a43d88bb504f5d64861b4ae96fc3111a3a7ac7a"
+note = "6-page copy hosted by JM Financial: https://live.jmfl.com/od/UploadedFiles/1ACACE31-A0DB-415D-B763-B1A5992D36D6.pdf"
+
+# Reviewer-entered inputs. Synthetic values are labelled as test data in every output.
+[inputs.existing_holding_shares]
+value = "0"
+label = "Bank's existing holding in the issuer (shares)"
+synthetic = true
+
+[inputs.proposed_allotment_shares]
+value = "572820"
+label = "Proposed allotment to the bank (shares)"
+synthetic = true
+
+[inputs.existing_industry_exposure_cr]
+value = "8.00"
+label = "Bank's existing exposure to the issuer's industry group (Rs crore)"
+synthetic = true

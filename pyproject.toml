@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ic-copilot"
+version = "0.1.0"
+description = "Evidence-first decision support for IPO appraisal: cited extraction, deterministic calculations, policy checks and audit trail (proof of concept)"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Hemanth Chilakala" }]
+requires-python = ">=3.11"
+dependencies = ["pymupdf>=1.24", "openpyxl>=3.1", "python-docx>=1.1"]
+
+[project.scripts]
+ic-copilot = "ic_copilot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

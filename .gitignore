@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Run outputs (regenerate with scripts/run_demo.py; curated samples live in docs/sample-output)
+out/
+
+# Secrets and private data: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.sqlite
+# AU's internal data package (policy extract, exposure summary) must stay outside the repository
+data/private/
+data/internal/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+~$*
+.vscode/
+.idea/

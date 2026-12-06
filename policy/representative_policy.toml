@@ -1,0 +1,126 @@
+# REPRESENTATIVE POLICY - NOT AU SMALL FINANCE BANK'S INVESTMENT POLICY.
+#
+# Thresholds come from the seven mandatory checks named in AU's PS2 brief (Task 4). The brief gives
+# thresholds but, except for "below 1%", not the comparison operators or applicability rules.
+# Where the operator is assumed, the engine reports CONDITIONAL rather than PASS or FAIL, and the
+# overall conclusion stays blocked. Replace this file with clauses transcribed from AU's dated
+# policy extract once it is received.
+
+version = "REPRESENTATIVE-2026-12"
+representative = true
+
+[[rule]]
+id = "P1"
+name = "Credit rating"
+clause = "PS2 brief, Task 4: 'BBB- stable rating'"
+kind = "missing_input"
+field = "credit_rating"
+threshold_text = "BBB- stable"
+operator = "at least"
+operator_source = "assumed"
+note = "Rating rationale not ingested (AU data package; use subject to licence)."
+
+[[rule]]
+id = "P2"
+name = "Post-issue market capitalisation"
+clause = "PS2 brief, Task 4: 'Rs 2,000 crore post-issue market cap'"
+kind = "compare"
+metric = "mcap_floor_cr"
+operator = ">="
+operator_source = "assumed"
+threshold = "2000"
+threshold_text = ">= Rs 2,000 crore (tested at the floor price, the lower value)"
+unit = "Rs crore"
+
+[[rule]]
+id = "P3"
+name = "Profitability for the preceding three years"
+clause = "PS2 brief, Task 4: 'profitability for the preceding three years'"
+kind = "all_positive"
+fields = ["eps_basic_fy2026", "eps_basic_fy2025", "eps_basic_fy2024"]
+operator = "> 0 each year"
+operator_source = "assumed"
+threshold_text = "positive in each of FY2024, FY2025, FY2026"
+note = "Positive basic EPS implies positive restated profit attributable to equity shareholders. The policy's profit measure needs restated PAT from the RHP."
+
+[[rule]]
+id = "P4"
+name = "Post-issue free float"
+clause = "PS2 brief, Task 4: '10% post-issue free float'"
+kind = "missing_input"
+field = "post_issue_public_float_pct"
+threshold_text = "10%"
+operator = "at least"
+operator_source = "assumed"
+note = "Post-issue public shareholding needs the RHP capital structure, which is not ingested."
+
+[[rule]]
+id = "P5"
+name = "Bank holding"
+clause = "PS2 brief, Task 4: 'bank holding below 1%'"
+kind = "compare"
+metric = "bank_holding_pct"
+operator = "<"
+operator_source = "brief"
+threshold = "1"
+threshold_text = "< 1% of post-offer equity"
+unit = "%"
+show_unrounded = true
+uses_inputs = ["existing_holding_shares", "proposed_allotment_shares"]
+
+[[rule]]
+id = "P6"
+name = "Industry/group allotment concentration"
+clause = "PS2 brief, Task 4: 'Rs 50 crore industry/group allotment concentration'"
+kind = "compare"
+metric = "industry_exposure_after_cr"
+operator = "<="
+operator_source = "assumed"
+threshold = "50"
+threshold_text = "<= Rs 50 crore"
+unit = "Rs crore"
+limit = true
+uses_inputs = ["existing_industry_exposure_cr", "proposed_allotment_shares"]
+
+[[rule]]
+id = "P7"
+name = "Stop-loss"
+clause = "PS2 brief, Task 4: '5% stop-loss from acquisition price'"
+kind = "post_acquisition"
+metric = "stop_loss_trigger_at_cap"
+operator = "price <= 95% of acquisition"
+operator_source = "assumed"
+threshold_text = "5% below acquisition price"
+note = "Applies after acquisition. No acquisition price exists before allotment, so this is a monitoring rule."
+
+[[rule]]
+id = "L1"
+name = "Issuer limit"
+clause = "PS2 brief, Task 4: 'issuer ... limits with utilisation and headroom'"
+kind = "limit_unknown"
+threshold_text = "awaiting AU policy extract"
+note = "Limit value is in AU's policy extract and the 30 Sep 2026 exposure summary, not yet received."
+
+[[rule]]
+id = "L2"
+name = "Instrument limit"
+clause = "PS2 brief, MVP stage 5: 'issuer, instrument, annual and other relevant internal limits'"
+kind = "limit_unknown"
+threshold_text = "awaiting AU policy extract"
+note = "Limit value is in AU's policy extract, not yet received."
+
+[[rule]]
+id = "L3"
+name = "Annual IPO investment limit"
+clause = "PS2 brief, Task 4: 'annual ... limits with utilisation and headroom'"
+kind = "limit_unknown"
+threshold_text = "awaiting AU policy extract"
+note = "Limit value and year-to-date utilisation are in AU's files, not yet received."
+
+[[rule]]
+id = "L4"
+name = "Capital-market exposure limit"
+clause = "PS2 brief, Task 4: 'exposure limits with utilisation and headroom'"
+kind = "limit_unknown"
+threshold_text = "awaiting AU policy extract"
+note = "Needs the capital-market exposure summary as on 30 Sep 2026."

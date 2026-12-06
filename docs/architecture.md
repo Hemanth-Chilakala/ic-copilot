@@ -1,0 +1,67 @@
+# Architecture: full build
+
+This document describes the system proposed for the prototype phase (10-20 December 2026) and marks
+what the proof of concept in this repository already implements.
+
+## Principle
+
+The language model never produces a number that reaches a calculation, and never makes a decision.
+
+| Step | Who does it | Implemented here |
+|---|---|---|
+| Find candidate values in the documents | Local model, constrained to a JSON schema | No. The proof of concept uses layout locators (`cases/tonbo/fields.toml`). |
+| Accept a value | Code: the value must appear in a cited text span; table values also need a matching row and column | Yes, for locator-based extraction |
+| Calculate | Python `decimal`, unrounded, with formula and inputs recorded | Yes |
+| Check policy | Declarative rules with clause references and four result states | Yes, on a representative policy |
+| Write prose | Model drafts from verified records only; labelled as AI-drafted | Template sentences only |
+| Decide | Authorised human reviewer | Recommendation fields are left blank |
+
+## Components
+
+```
+ ┌───────────── ingestion ─────────────┐   ┌──────── extraction ────────┐   ┌──── analysis ────┐
+ │ upload: RHP, anchor file, policy    │   │ text layer: PyMuPDF/       │   │ calculations      │
+ │ extract, snapshots, templates       │──►│ pdfplumber coordinates     │──►│ duplicate checks  │
+ │ ID, owner, class, SHA-256, time     │   │ scanned pages: Tesseract   │   │ source hierarchy  │
+ │ hierarchy rank                      │   │ (eng + hin)                │   │ policy rules      │
+ └─────────────────────────────────────┘   │ model proposes; code       │   │ exceptions        │
+                                           │ verifies span + cell       │   └────────┬─────────┘
+                                           └────────────────────────────┘            │
+ ┌───────────── review ────────────────┐   ┌──────── outputs ───────────┐             │
+ │ queue of exceptions; source viewer  │◄──│ IPO Working (openpyxl,     │◄────────────┘
+ │ with highlights; correct with a     │   │ live formulas)             │
+ │ reason; approve; version history    │──►│ IC note (python-docx,      │
+ │ role- and classification-based      │   │ AU template)               │
+ │ access; masking in exports          │   │ exception report, audit    │
+ └─────────────────────────────────────┘   └────────────────────────────┘
+```
+
+## Source hierarchy
+
+From AU's brief: the RHP first; then official exchange, issuer or lead-manager filings; the anchor
+filing; the Investment Policy; approved public-data snapshots; and previous notes, which guide
+format and logic only. When two sources disagree, the system raises a conflict and records the
+reviewer's choice, reason, source and time. It never picks silently. `ingest.py` assigns the ranks;
+`engine.consistency_checks` already compares duplicate printings within one document.
+
+## Data handling
+
+- AU's internal files stay on an approved host with access by role and classification. The model
+  receives only the excerpts it needs, read-only.
+- Exports mask fields above the reader's classification.
+- Market data enters only as approved, timestamped snapshots; the retrieval time is shown next to
+  every changeable figure, and a snapshot older than the configured cutoff raises a stale-data
+  exception.
+- Out of scope: investment decisions, trading, return forecasts, live scraping.
+
+## Evaluation plan (AU's acceptance targets)
+
+| Area | Weight | Target | Test |
+|---|---|---|---|
+| Extraction accuracy | 20% | at least 95% of mandatory fields | correct / all mandatory fields, before human edits; a missed field counts as wrong |
+| Numerical accuracy | 20% | 100% of formula-driven calculations | recalculate the exported workbook and compare with a frozen hand-built key (`scripts/verify_excel.py`) |
+| Source traceability | 15% | 100% of material facts | every material fact has a citation, and the cited page supports it |
+| Policy compliance | 15% | all applicable limits tested; breaches and uncertainty flagged | inputs below, at and above each threshold; a missing input; an outdated policy version |
+| Output completeness | 10% | at least 90% of standard note sections | count against AU's sample IC note |
+| Productivity | 10% | at least 60% less first-draft time | (manual - assisted) / manual, both to the same review standard, corrections included |
+| Usability and auditability | 10% | correct, approve, regenerate, inspect history | scripted reviewer session; audit export records every change |

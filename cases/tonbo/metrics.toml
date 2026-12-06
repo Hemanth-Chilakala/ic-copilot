@@ -1,0 +1,187 @@
+# Deterministic calculations. {placeholders} refer to field IDs, reviewer inputs or earlier metrics.
+# Python evaluates each expression with Decimal arithmetic on unrounded values. The same expression
+# is written into the IPO Working as a live Excel formula, so the workbook recalculates on its own.
+# printed_field: a value the document prints for the same quantity; the engine must reproduce it.
+
+[[metric]]
+id = "pe_basic_floor"
+name = "P/E at floor, basic FY2026 EPS"
+expr = "{price_floor} / {eps_basic_fy2026}"
+unit = "times"
+period = "FY2026"
+printed_field = "pe_basic_floor_printed"
+
+[[metric]]
+id = "pe_basic_cap"
+name = "P/E at cap, basic FY2026 EPS"
+expr = "{price_cap} / {eps_basic_fy2026}"
+unit = "times"
+period = "FY2026"
+printed_field = "pe_basic_cap_printed"
+
+[[metric]]
+id = "pe_diluted_floor"
+name = "P/E at floor, diluted FY2026 EPS"
+expr = "{price_floor} / {eps_diluted_fy2026}"
+unit = "times"
+period = "FY2026"
+printed_field = "pe_diluted_floor_printed"
+
+[[metric]]
+id = "pe_diluted_cap"
+name = "P/E at cap, diluted FY2026 EPS"
+expr = "{price_cap} / {eps_diluted_fy2026}"
+unit = "times"
+period = "FY2026"
+printed_field = "pe_diluted_cap_printed"
+
+[[metric]]
+id = "eps_basic_wavg_calc"
+name = "Weighted-average basic EPS (weights 3, 2, 1)"
+expr = "({eps_basic_fy2026} * {weight_fy2026} + {eps_basic_fy2025} * {weight_fy2025} + {eps_basic_fy2024} * {weight_fy2024}) / ({weight_fy2026} + {weight_fy2025} + {weight_fy2024})"
+unit = "Rs per share"
+period = "FY2024-FY2026"
+printed_field = "eps_basic_wavg"
+
+[[metric]]
+id = "eps_diluted_wavg_calc"
+name = "Weighted-average diluted EPS (weights 3, 2, 1)"
+expr = "({eps_diluted_fy2026} * {weight_fy2026} + {eps_diluted_fy2025} * {weight_fy2025} + {eps_diluted_fy2024} * {weight_fy2024}) / ({weight_fy2026} + {weight_fy2025} + {weight_fy2024})"
+unit = "Rs per share"
+period = "FY2024-FY2026"
+printed_field = "eps_diluted_wavg"
+note = "Exactly 10.945 on the printed inputs: half-up rounding gives the printed 10.95, half-even would give 10.94."
+
+[[metric]]
+id = "mcap_floor_mn"
+name = "Post-offer market capitalisation at floor"
+expr = "{post_offer_shares} * {price_floor} / 1000000"
+unit = "Rs million"
+printed_field = "mcap_floor_printed"
+
+[[metric]]
+id = "mcap_cap_mn"
+name = "Post-offer market capitalisation at cap"
+expr = "{post_offer_shares} * {price_cap} / 1000000"
+unit = "Rs million"
+printed_field = "mcap_cap_printed"
+
+[[metric]]
+id = "mcap_floor_cr"
+name = "Post-offer market capitalisation at floor, crore"
+expr = "{post_offer_shares} * {price_floor} / 10000000"
+unit = "Rs crore"
+
+[[metric]]
+id = "mcap_cap_cr"
+name = "Post-offer market capitalisation at cap, crore"
+expr = "{post_offer_shares} * {price_cap} / 10000000"
+unit = "Rs crore"
+
+[[metric]]
+id = "ofs_amount_floor_mn"
+name = "Offer for sale amount at floor (shares x price)"
+expr = "{ofs_shares} * {price_floor} / 1000000"
+unit = "Rs million"
+printed_field = "ofs_amount_floor_printed"
+mismatch_hint = "Footnote on p. 1: the offer size is calculated considering the employee discount of Rs 65 per share. Reproducing it needs the employee reservation size from the RHP."
+
+[[metric]]
+id = "ofs_amount_cap_mn"
+name = "Offer for sale amount at cap (shares x price)"
+expr = "{ofs_shares} * {price_cap} / 1000000"
+unit = "Rs million"
+printed_field = "ofs_amount_cap_printed"
+mismatch_hint = "Footnote on p. 1: the offer size is calculated considering the employee discount of Rs 65 per share. Reproducing it needs the employee reservation size from the RHP."
+
+[[metric]]
+id = "ofs_pct_post_offer"
+name = "Offer for sale as a share of post-offer equity"
+expr = "{ofs_shares} / {post_offer_shares} * 100"
+unit = "%"
+
+[[metric]]
+id = "floor_times_fv_calc"
+name = "Floor price / face value"
+expr = "{price_floor} / {face_value}"
+unit = "times"
+printed_field = "floor_times_fv"
+
+[[metric]]
+id = "cap_times_fv_calc"
+name = "Cap price / face value"
+expr = "{price_cap} / {face_value}"
+unit = "times"
+printed_field = "cap_times_fv"
+
+[[metric]]
+id = "band_width_pct"
+name = "Price band width"
+expr = "({price_cap} - {price_floor}) / {price_floor} * 100"
+unit = "%"
+
+[[metric]]
+id = "pe_vs_peer_pct"
+name = "Diluted P/E at cap vs peer-group average"
+expr = "({pe_diluted_cap} / {peer_avg_pe} - 1) * 100"
+unit = "%"
+
+[[metric]]
+id = "eps_diluted_growth_fy2026"
+name = "Diluted EPS change, FY2025 to FY2026"
+expr = "({eps_diluted_fy2026} - {eps_diluted_fy2025}) / {eps_diluted_fy2025} * 100"
+unit = "%"
+period = "FY2026"
+
+[[metric]]
+id = "eps_diluted_growth_fy2025"
+name = "Diluted EPS change, FY2024 to FY2025"
+expr = "({eps_diluted_fy2025} - {eps_diluted_fy2024}) / {eps_diluted_fy2024} * 100"
+unit = "%"
+period = "FY2025"
+
+[[metric]]
+id = "min_application_cap"
+name = "Minimum application at cap"
+expr = "{min_bid_lot} * {price_cap}"
+unit = "Rs"
+
+[[metric]]
+id = "bank_holding_pct"
+name = "Bank holding after allotment, % of post-offer equity"
+expr = "({existing_holding_shares} + {proposed_allotment_shares}) / {post_offer_shares} * 100"
+unit = "%"
+
+[[metric]]
+id = "proposed_investment_cr"
+name = "Proposed investment at cap"
+expr = "{proposed_allotment_shares} * {price_cap} / 10000000"
+unit = "Rs crore"
+
+[[metric]]
+id = "industry_exposure_after_cr"
+name = "Industry-group exposure after allotment"
+expr = "{existing_industry_exposure_cr} + {proposed_investment_cr}"
+unit = "Rs crore"
+
+[[metric]]
+id = "stop_loss_trigger_at_cap"
+name = "Stop-loss trigger if acquired at the cap (5% below)"
+expr = "{price_cap} * (1 - 0.05)"
+unit = "Rs per share"
+
+# The same fact printed in two places must agree.
+[[consistency]]
+name = "Diluted P/E at cap: headline vs P/E table"
+a = "pe_diluted_cap_headline"
+b = "pe_diluted_cap_printed"
+
+[[consistency]]
+name = "Diluted P/E at floor: headline vs P/E table"
+a = "pe_diluted_floor_headline"
+b = "pe_diluted_floor_printed"
+
+[[consistency]]
+name = "Post-offer shares: floor column vs cap column"
+a = "post_offer_shares_floor_col"
+b = "post_offer_shares"

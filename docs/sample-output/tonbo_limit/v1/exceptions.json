@@ -1,0 +1,240 @@
+[
+ {
+  "exc_id": "E01",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Amount raised from anchor investors",
+  "detail": "Not in the ingested documents. Expected source: Anchor intimation letter (AU data package). Left blank; no value was inferred.",
+  "refs": [
+   "anchor_amount"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E02",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Issuer credit rating and outlook",
+  "detail": "Not in the ingested documents. Expected source: Rating rationale (AU data package, use subject to licence). Left blank; no value was inferred.",
+  "refs": [
+   "credit_rating"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E03",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Number of anchor investors",
+  "detail": "Not in the ingested documents. Expected source: Anchor intimation letter (AU data package). Left blank; no value was inferred.",
+  "refs": [
+   "anchor_investor_count"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E04",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Post-issue public shareholding",
+  "detail": "Not in the ingested documents. Expected source: RHP, Capital Structure. Left blank; no value was inferred.",
+  "refs": [
+   "post_issue_public_float_pct"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E05",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Restated profit after tax, FY2024 to FY2026",
+  "detail": "Not in the ingested documents. Expected source: RHP, Restated Consolidated Financial Statements. Left blank; no value was inferred.",
+  "refs": [
+   "restated_pat"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E06",
+  "kind": "missing field",
+  "severity": "critical",
+  "subject": "Shares allotted to anchor investors",
+  "detail": "Not in the ingested documents. Expected source: Anchor intimation letter (AU data package). Left blank; no value was inferred.",
+  "refs": [
+   "anchor_shares_allotted"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E07",
+  "kind": "policy breach",
+  "severity": "critical",
+  "subject": "Bank holding",
+  "detail": "Actual 1.00 % (unrounded 1) vs threshold < 1% of post-offer equity. Operator taken from the wording in AU's brief. Inputs existing_holding_shares, proposed_allotment_shares are synthetic test values.",
+  "refs": [
+   "P5"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E08",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Annual IPO investment limit",
+  "detail": "Limit value and year-to-date utilisation are in AU's files, not yet received.",
+  "refs": [
+   "L3"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E09",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Capital-market exposure limit",
+  "detail": "Needs the capital-market exposure summary as on 30 Sep 2026.",
+  "refs": [
+   "L4"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E10",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Credit rating",
+  "detail": "Rating rationale not ingested (AU data package; use subject to licence).",
+  "refs": [
+   "P1"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E11",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Instrument limit",
+  "detail": "Limit value is in AU's policy extract, not yet received.",
+  "refs": [
+   "L2"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E12",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Issuer limit",
+  "detail": "Limit value is in AU's policy extract and the 30 Sep 2026 exposure summary, not yet received.",
+  "refs": [
+   "L1"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E13",
+  "kind": "policy check needs review",
+  "severity": "major",
+  "subject": "Post-issue free float",
+  "detail": "Post-issue public shareholding needs the RHP capital structure, which is not ingested.",
+  "refs": [
+   "P4"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E14",
+  "kind": "risk flag",
+  "severity": "major",
+  "subject": "Loss in the latest reported quarter",
+  "detail": "Diluted EPS for the three months ended 30 June 2026 is -3.20 (not annualised, p. 5, Basis for Offer Price: EPS > June 30, 2026 > Diluted EPS). The three-year profitability check uses fiscal years, so this does not fail it, but the reviewer should weigh it.",
+  "refs": [
+   "eps_diluted_q1fy27"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E15",
+  "kind": "unsupported calculation",
+  "severity": "major",
+  "subject": "Offer for sale amount at cap (shares x price)",
+  "detail": "Recomputed 8521.8322 (ofs_shares * price_cap / 1000000) does not reproduce the printed 8520.92 (p. 1, Offer for Sale and post-Offer market capitalization > Offer for Sale > At cap: amount). The printed value carries footnote '*'. Footnote on p. 1: the offer size is calculated considering the employee discount of Rs 65 per share. Reproducing it needs the employee reservation size from the RHP.",
+  "refs": [
+   "ofs_amount_cap_mn",
+   "ofs_shares",
+   "price_cap"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E16",
+  "kind": "unsupported calculation",
+  "severity": "major",
+  "subject": "Offer for sale amount at floor (shares x price)",
+  "detail": "Recomputed 8095.74059 (ofs_shares * price_floor / 1000000) does not reproduce the printed 8094.83 (p. 1, Offer for Sale and post-Offer market capitalization > Offer for Sale > At floor: amount). The printed value carries footnote '*'. Footnote on p. 1: the offer size is calculated considering the employee discount of Rs 65 per share. Reproducing it needs the employee reservation size from the RHP.",
+  "refs": [
+   "ofs_amount_floor_mn",
+   "ofs_shares",
+   "price_floor"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E17",
+  "kind": "missing field",
+  "severity": "minor",
+  "subject": "Borrowings and net debt",
+  "detail": "Not in the ingested documents. Expected source: RHP, Restated Consolidated Financial Statements. Left blank; no value was inferred.",
+  "refs": [
+   "net_debt"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ },
+ {
+  "exc_id": "E18",
+  "kind": "missing field",
+  "severity": "minor",
+  "subject": "Revenue from operations, FY2024 to FY2026",
+  "detail": "Not in the ingested documents. Expected source: RHP, Restated Consolidated Financial Statements. Left blank; no value was inferred.",
+  "refs": [
+   "revenue_from_operations"
+  ],
+  "status": "open",
+  "resolution": "",
+  "test_data": false
+ }
+]

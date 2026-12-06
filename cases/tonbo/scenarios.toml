@@ -1,0 +1,19 @@
+# Labelled test scenarios. Each one overrides fields or reviewer inputs to exercise a check.
+# Every output produced under a scenario is marked TEST DATA.
+
+[swapped_eps]
+description = "Extraction error: FY2024 basic EPS (62.61) lands in the diluted EPS field."
+
+[[swapped_eps.inject]]
+field_id = "eps_diluted_fy2024"
+value = "62.61"
+confidence = 0.62
+note = "test data: value read from the neighbouring Basic EPS cell"
+cite_table_clip = [52, 1041.5, 490, 1106]
+cite_label_x = [54.8, 211.9]
+cite_row = "March 31, 2024"
+cite_column_x = [211.9, 310.9]
+
+[holding_at_limit]
+description = "Bank holding exactly at 1% of post-offer equity (572,821 of 57,282,100 shares)."
+inputs = { proposed_allotment_shares = "572821" }

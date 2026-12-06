@@ -1,0 +1,368 @@
+# Field specifications for the Tonbo case.
+#
+# Each field has a layout locator into a source document:
+#   table_cell   - table region, row label and the x-range of the column the value must sit in
+#   line_pattern - a regular expression matched against one text line
+# Fields with no locator are mandatory fields the ingested documents do not contain. They are
+# reported as missing (critical or non-critical) and are never filled in.
+#
+# Coordinates are PDF points on the 6-page JM Financial copy of the advertisement (doc D2).
+
+# ---------------------------------------------------------------- issue details (p. 1)
+[[field]]
+id = "price_floor"
+name = "Price band: floor price"
+category = "issue"
+unit = "Rs per share"
+critical = true
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 640, 950, 664], pattern = 'PRICE BAND: (`?[\d.]+) TO' }
+
+[[field]]
+id = "price_cap"
+name = "Price band: cap price"
+category = "issue"
+unit = "Rs per share"
+critical = true
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 640, 950, 664], pattern = 'TO (`?[\d.]+) PER EQUITY SHARE' }
+
+[[field]]
+id = "face_value"
+name = "Face value"
+category = "issue"
+unit = "Rs per share"
+critical = true
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 640, 950, 664], pattern = 'FACE VALUE OF (`?\d+) EACH' }
+
+[[field]]
+id = "floor_times_fv"
+name = "Floor price as a multiple of face value (printed)"
+category = "issue"
+unit = "times"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 664, 950, 676], pattern = 'FLOOR PRICE IS ([\d.]+) TIMES' }
+
+[[field]]
+id = "cap_times_fv"
+name = "Cap price as a multiple of face value (printed)"
+category = "issue"
+unit = "times"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 664, 950, 676], pattern = 'CAP PRICE IS ([\d.]+) TIMES' }
+
+[[field]]
+id = "min_bid_lot"
+name = "Minimum bid lot"
+category = "issue"
+unit = "shares"
+critical = true
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 680, 950, 694], pattern = 'MINIMUM OF (\d+) EQUITY SHARES' }
+
+[[field]]
+id = "employee_discount"
+name = "Employee discount"
+category = "issue"
+unit = "Rs per share"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 844, 500, 856], pattern = 'employee discount of (`?\d+) per Equity Share' }
+
+[[field]]
+id = "fresh_issue"
+name = "Fresh issue component"
+category = "objects"
+kind = "text"
+critical = true
+note = "The offer is entirely an offer for sale, so issue proceeds go to the selling shareholders."
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 844, 500, 856], pattern = '(There is no fresh issue portion)' }
+
+[[field]]
+id = "anchor_bid_date"
+name = "Anchor investor bidding date"
+category = "issue"
+kind = "date"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [290, 864, 850, 880], pattern = 'BIDDING DATE : \w+, ([A-Z]+ \d{1,2}, \d{4})' }
+
+[[field]]
+id = "bid_open_date"
+name = "Bid/offer opening date"
+category = "issue"
+kind = "date"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [340, 890, 800, 906], pattern = 'OPENS ON : \w+, ([A-Z]+ \d{1,2}, \d{4})' }
+
+[[field]]
+id = "bid_close_date"
+name = "Bid/offer closing date"
+category = "issue"
+kind = "date"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [340, 918, 800, 934], pattern = 'CLOSES ON : \w+, ([A-Z]+ \d{1,2}, \d{4})' }
+
+# ---------------------------------------------------------------- offer table (p. 1)
+[[field]]
+id = "ofs_shares"
+name = "Offer for sale: shares (at cap)"
+category = "issue"
+unit = "shares"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Offer for Sale", column = "At cap: no. of equity shares", column_x = [596.3, 821.1] }
+
+[[field]]
+id = "ofs_amount_floor_printed"
+name = "Offer for sale: amount at floor (printed)"
+category = "issue"
+unit = "Rs million"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Offer for Sale", column = "At floor: amount", column_x = [469.4, 596.3] }
+
+[[field]]
+id = "ofs_amount_cap_printed"
+name = "Offer for sale: amount at cap (printed)"
+category = "issue"
+unit = "Rs million"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Offer for Sale", column = "At cap: amount", column_x = [821.1, 941.1] }
+
+[[field]]
+id = "post_offer_shares"
+name = "Post-offer equity shares (cap column)"
+category = "issue"
+unit = "shares"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Post-Offer market capitalization of the Company", column = "At cap: no. of equity shares", column_x = [596.3, 821.1] }
+
+[[field]]
+id = "post_offer_shares_floor_col"
+name = "Post-offer equity shares (floor column)"
+category = "issue"
+unit = "shares"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Post-Offer market capitalization of the Company", column = "At floor: no. of equity shares", column_x = [249.5, 469.4] }
+
+[[field]]
+id = "mcap_floor_printed"
+name = "Post-offer market capitalisation at floor (printed)"
+category = "valuation"
+unit = "Rs million"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Post-Offer market capitalization of the Company", column = "At floor: amount", column_x = [469.4, 596.3] }
+
+[[field]]
+id = "mcap_cap_printed"
+name = "Post-offer market capitalisation at cap (printed)"
+category = "valuation"
+unit = "Rs million"
+locator = { type = "table_cell", doc_id = "D2", page = 1, table = "Offer for Sale and post-Offer market capitalization", table_clip = [45, 812, 945, 842], label_x = [48.2, 249.5], row_label = "Post-Offer market capitalization of the Company", column = "At cap: amount", column_x = [821.1, 941.1] }
+
+# ---------------------------------------------------------------- headline valuation (p. 1)
+[[field]]
+id = "pe_diluted_cap_headline"
+name = "P/E at cap on diluted FY2026 EPS (headline)"
+category = "valuation"
+unit = "times"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 714, 950, 728], pattern = 'UPPER END OF THE PRICE BAND IS ([\d.]+)' }
+
+[[field]]
+id = "pe_diluted_floor_headline"
+name = "P/E at floor on diluted FY2026 EPS (headline)"
+category = "valuation"
+unit = "times"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 730, 950, 744], pattern = 'LOWER END OF THE PRICE BAND IS ([\d.]+) TIMES' }
+
+[[field]]
+id = "peer_avg_pe"
+name = "Industry peer-group average P/E"
+category = "valuation"
+unit = "times"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 730, 950, 744], pattern = 'PEER GROUP P/E RATIO OF ([\d.]+) TIMES' }
+
+[[field]]
+id = "ronw_wavg"
+name = "Weighted-average return on net worth, last three fiscal years"
+category = "financial"
+unit = "%"
+locator = { type = "line_pattern", doc_id = "D2", page = 1, clip = [40, 747, 950, 761], pattern = 'FISCAL YEARS IS ([\d.]+%)' }
+
+# ---------------------------------------------------------------- EPS table (p. 5, Basis for Offer Price)
+[[field]]
+id = "eps_basic_q1fy27"
+name = "Basic EPS, three months ended 30 Jun 2026 (not annualised)"
+category = "financial"
+unit = "Rs per share"
+period = "Q1 FY2027"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "June 30, 2026", column = "Basic EPS", column_x = [211.9, 310.9] }
+
+[[field]]
+id = "eps_diluted_q1fy27"
+name = "Diluted EPS, three months ended 30 Jun 2026 (not annualised)"
+category = "financial"
+unit = "Rs per share"
+period = "Q1 FY2027"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "June 30, 2026", column = "Diluted EPS", column_x = [310.9, 417.9] }
+
+[[field]]
+id = "eps_basic_fy2026"
+name = "Basic EPS, FY2026"
+category = "financial"
+unit = "Rs per share"
+period = "FY2026"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2026", column = "Basic EPS", column_x = [211.9, 310.9] }
+
+[[field]]
+id = "eps_basic_fy2025"
+name = "Basic EPS, FY2025"
+category = "financial"
+unit = "Rs per share"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2025", column = "Basic EPS", column_x = [211.9, 310.9] }
+
+[[field]]
+id = "eps_basic_fy2024"
+name = "Basic EPS, FY2024"
+category = "financial"
+unit = "Rs per share"
+period = "FY2024"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2024", column = "Basic EPS", column_x = [211.9, 310.9] }
+
+[[field]]
+id = "eps_basic_wavg"
+name = "Basic EPS, weighted average (printed)"
+category = "financial"
+unit = "Rs per share"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "Weighted Average", column = "Basic EPS", column_x = [211.9, 310.9] }
+
+[[field]]
+id = "eps_diluted_fy2026"
+name = "Diluted EPS, FY2026"
+category = "financial"
+unit = "Rs per share"
+period = "FY2026"
+critical = true
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2026", column = "Diluted EPS", column_x = [310.9, 417.9] }
+
+[[field]]
+id = "eps_diluted_fy2025"
+name = "Diluted EPS, FY2025"
+category = "financial"
+unit = "Rs per share"
+period = "FY2025"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2025", column = "Diluted EPS", column_x = [310.9, 417.9] }
+
+[[field]]
+id = "eps_diluted_fy2024"
+name = "Diluted EPS, FY2024"
+category = "financial"
+unit = "Rs per share"
+period = "FY2024"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2024", column = "Diluted EPS", column_x = [310.9, 417.9] }
+
+[[field]]
+id = "eps_diluted_wavg"
+name = "Diluted EPS, weighted average (printed)"
+category = "financial"
+unit = "Rs per share"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "Weighted Average", column = "Diluted EPS", column_x = [310.9, 417.9] }
+
+[[field]]
+id = "weight_fy2026"
+name = "Weight, FY2026"
+category = "financial"
+unit = ""
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2026", column = "Weight", column_x = [417.9, 488.2] }
+
+[[field]]
+id = "weight_fy2025"
+name = "Weight, FY2025"
+category = "financial"
+unit = ""
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2025", column = "Weight", column_x = [417.9, 488.2] }
+
+[[field]]
+id = "weight_fy2024"
+name = "Weight, FY2024"
+category = "financial"
+unit = ""
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "Basis for Offer Price: EPS", table_clip = [52, 1041.5, 490, 1106], label_x = [54.8, 211.9], row_label = "March 31, 2024", column = "Weight", column_x = [417.9, 488.2] }
+
+# ---------------------------------------------------------------- P/E table (p. 5)
+[[field]]
+id = "pe_basic_floor_printed"
+name = "P/E at floor on basic FY2026 EPS (printed)"
+category = "valuation"
+unit = "times"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "P/E in relation to the price band", table_clip = [52, 1209.5, 490.5, 1245], label_x = [54.6, 246.6], row_label = "Based on basic EPS for Fiscal 2026", column = "P/E at the Floor Price", column_x = [246.6, 369.1] }
+
+[[field]]
+id = "pe_basic_cap_printed"
+name = "P/E at cap on basic FY2026 EPS (printed)"
+category = "valuation"
+unit = "times"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "P/E in relation to the price band", table_clip = [52, 1209.5, 490.5, 1245], label_x = [54.6, 246.6], row_label = "Based on basic EPS for Fiscal 2026", column = "P/E at the Cap Price", column_x = [369.1, 488.3] }
+
+[[field]]
+id = "pe_diluted_floor_printed"
+name = "P/E at floor on diluted FY2026 EPS (printed)"
+category = "valuation"
+unit = "times"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "P/E in relation to the price band", table_clip = [52, 1209.5, 490.5, 1245], label_x = [54.6, 246.6], row_label = "Based on diluted EPS for Fiscal 2026", column = "P/E at the Floor Price", column_x = [246.6, 369.1] }
+
+[[field]]
+id = "pe_diluted_cap_printed"
+name = "P/E at cap on diluted FY2026 EPS (printed)"
+category = "valuation"
+unit = "times"
+locator = { type = "table_cell", doc_id = "D2", page = 5, table = "P/E in relation to the price band", table_clip = [52, 1209.5, 490.5, 1245], label_x = [54.6, 246.6], row_label = "Based on diluted EPS for Fiscal 2026", column = "P/E at the Cap Price", column_x = [369.1, 488.3] }
+
+# ---------------------------------------------------------------- mandatory fields not in the ingested documents
+[[field]]
+id = "anchor_investor_count"
+name = "Number of anchor investors"
+category = "anchor"
+critical = true
+expected_source = "Anchor intimation letter (AU data package)"
+
+[[field]]
+id = "anchor_shares_allotted"
+name = "Shares allotted to anchor investors"
+category = "anchor"
+critical = true
+expected_source = "Anchor intimation letter (AU data package)"
+
+[[field]]
+id = "anchor_amount"
+name = "Amount raised from anchor investors"
+category = "anchor"
+critical = true
+expected_source = "Anchor intimation letter (AU data package)"
+
+[[field]]
+id = "credit_rating"
+name = "Issuer credit rating and outlook"
+category = "risk"
+critical = true
+expected_source = "Rating rationale (AU data package, use subject to licence)"
+
+[[field]]
+id = "post_issue_public_float_pct"
+name = "Post-issue public shareholding"
+category = "issue"
+critical = true
+expected_source = "RHP, Capital Structure"
+
+[[field]]
+id = "restated_pat"
+name = "Restated profit after tax, FY2024 to FY2026"
+category = "financial"
+critical = true
+expected_source = "RHP, Restated Consolidated Financial Statements"
+
+[[field]]
+id = "revenue_from_operations"
+name = "Revenue from operations, FY2024 to FY2026"
+category = "financial"
+expected_source = "RHP, Restated Consolidated Financial Statements"
+
+[[field]]
+id = "net_debt"
+name = "Borrowings and net debt"
+category = "financial"
+expected_source = "RHP, Restated Consolidated Financial Statements"
+
+# ---------------------------------------------------------------- lists
+[[list]]
+id = "risk_factors"
+name = "Risk factor headings"
+doc_id = "D2"
+pages = [1, 2, 3]
+pattern = '^(\d{1,2})\. ([^:]{3,90}):'
