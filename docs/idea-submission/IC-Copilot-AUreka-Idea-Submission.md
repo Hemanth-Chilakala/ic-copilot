@@ -155,16 +155,19 @@ viewer, the deterministic checks and manual entry with attribution still work.
 The deterministic core already runs on Tonbo's public price-band advertisement:
 [github.com/Hemanth-Chilakala/ic-copilot](https://github.com/Hemanth-Chilakala/ic-copilot).
 
-- 39 fields extracted, each with page, bounding box, table, row and column. The 8 mandatory fields
-  the advertisement does not contain (anchor book, rating, restated profit and others) are flagged
-  and left blank.
-- 10 of 12 printed figures are reproduced exactly. The other two, the offer-for-sale amounts, carry a
+- 54 fields extracted, each cited to its page and bounding box; table values also to their row and
+  column. The 7 mandatory fields the advertisement does not contain (anchor book, rating, restated
+  profit after tax and others) are flagged and left blank.
+- 12 of 14 printed figures are reproduced exactly. The other two, the offer-for-sale amounts, carry a
   footnote about the ₹65 employee discount; the engine raises them as exceptions instead of accepting
   a number it cannot reproduce.
-- Microsoft Excel recalculates all 24 formulas in the exported IPO Working to the engine's values.
+- Risks are raised from the data: a loss in the June 2026 quarter and negative operating cash flow
+  in FY2025 and FY2026.
+- Microsoft Excel recalculates all 26 formulas in the exported IPO Working to the engine's values.
 - The swapped-EPS scenario is caught, corrected with a reason, saved as version 2 and logged in a
-  hash-chained audit trail that detects tampering.
-- 19 tests pass on Windows 11 and Ubuntu 24.04.
+  hash-chained audit trail that detects tampering. A correction that cannot be found in the source is
+  kept as an uncited override, and everything that depends on it is held for review.
+- 28 tests pass on Windows and Ubuntu, run automatically by GitHub Actions.
 
 Limits: public data only; extraction uses layout locators rather than a language model; OCR is not
 built yet; the policy file is a labelled representative, not AU's Investment Policy.
